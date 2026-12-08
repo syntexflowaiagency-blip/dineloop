@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env*.local
+data/demo-store.json
+data/staff-accounts.json
+data/auth-sessions.json
+*.tsbuildinfo
+.DS_Store

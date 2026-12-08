@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" role="img" aria-label="Creamy pasta illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E9E2D2"/><stop offset="1" stop-color="#D2C6AC"/></linearGradient>
+    <linearGradient id="bowl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#D9D7CC"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#6B5C3A" flood-opacity="0.22"/></filter>
+  </defs>
+  <rect width="600" height="420" fill="url(#bg)"/>
+  <ellipse cx="300" cy="330" rx="190" ry="34" fill="#A8977A" opacity="0.25"/>
+  <ellipse cx="300" cy="214" rx="186" ry="142" fill="url(#bowl)" filter="url(#shadow)"/>
+  <ellipse cx="300" cy="202" rx="156" ry="112" fill="#F3E5B8"/>
+  <ellipse cx="300" cy="202" rx="146" ry="103" fill="#FBF1CD"/>
+  <g stroke="#E9B54A" stroke-width="22" stroke-linecap="round" fill="none">
+    <path d="M214 170l58 66M252 148l62 72M300 142l58 66M340 160l52 58M220 228l62-58M268 246l62-64M318 250l56-62M362 232l44-48"/>
+  </g>
+  <g stroke="#F6D174" stroke-width="10" stroke-linecap="round" fill="none" opacity="0.8">
+    <path d="M214 170l58 66M252 148l62 72M300 142l58 66M340 160l52 58"/>
+  </g>
+  <g fill="#3F7D4E"><circle cx="232" cy="246" r="7"/><circle cx="366" cy="166" r="6"/><circle cx="304" cy="266" r="6"/></g>
+  <g fill="#F4F0E4"><circle cx="270" cy="200" r="5"/><circle cx="344" cy="218" r="5"/><circle cx="222" cy="196" r="4"/></g>
+</svg>

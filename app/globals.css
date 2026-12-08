@@ -1,0 +1,144 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Update 2: one fixed palette. Light/dark only changes surfaces and text, never the brand colours. */
+:root {
+  --tf-primary: 21 60 53;
+  --tf-primary-dark: 16 47 42;
+  --tf-primary-text: 21 60 53;
+  --tf-accent: 214 232 221;
+  --tf-surface: 246 243 236;
+  --tf-card: 255 255 255;
+  --tf-line: 231 229 223;
+  --tf-ink: 37 40 37;
+  --tf-muted: 116 119 112;
+  --border: #e7e5df;
+  color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  --tf-primary: 46 125 99;
+  --tf-primary-dark: 34 98 77;
+  --tf-primary-text: 99 199 149;
+  --tf-accent: 38 66 54;
+  --tf-surface: 23 27 25;
+  --tf-card: 35 41 39;
+  --tf-line: 58 66 62;
+  --tf-ink: 245 245 240;
+  --tf-muted: 167 176 169;
+  --border: #3a423e;
+  color-scheme: dark;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: rgb(var(--tf-surface));
+  color: rgb(var(--tf-ink));
+  font-feature-settings: 'cv11', 'ss01';
+  min-height: 100vh;
+}
+
+button,
+a,
+input,
+textarea,
+select,
+[role='button'] {
+  outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[role='button']:focus-visible {
+  box-shadow: 0 0 0 3px rgb(var(--tf-primary-text) / 0.4);
+}
+
+/* Legacy hard-coded neutral utilities still present in a few shared badges. */
+html[data-theme='dark'] .bg-\[\#eceae3\] {
+  background-color: rgb(var(--tf-line) / 0.55) !important;
+}
+
+html[data-theme='dark'] .text-\[\#8a5d18\] {
+  color: #f0c274 !important;
+}
+
+html[data-theme='dark'] .text-\[\#7a551c\] {
+  color: #f0c274 !important;
+}
+
+@layer components {
+  .tf-card {
+    @apply rounded-card border border-line bg-card shadow-card;
+  }
+
+  .tf-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted;
+  }
+
+  .tf-input {
+    @apply w-full rounded-input border border-line bg-card px-3 py-2.5 text-sm text-ink placeholder:text-muted focus:border-forest;
+  }
+
+  .tf-btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .tf-btn-primary {
+    @apply tf-btn bg-forest text-white hover:bg-forestDark;
+  }
+
+  .tf-btn-secondary {
+    @apply tf-btn border border-line bg-card text-ink hover:bg-accent/40;
+  }
+
+  .tf-btn-danger {
+    @apply tf-btn bg-terracotta text-white hover:bg-[#a44e3d];
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .tf-print-dialog {
+    position: static !important;
+    transform: none !important;
+    max-height: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+
+  .tf-print-dialog > button[aria-label='Close'] {
+    display: none !important;
+  }
+}

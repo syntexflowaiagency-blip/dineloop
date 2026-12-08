@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" role="img" aria-label="Iced cold coffee illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E4DBCE"/><stop offset="1" stop-color="#C6B7A6"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.15"/></linearGradient>
+    <linearGradient id="coffee" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#E8D3B4"/><stop offset="0.45" stop-color="#B8875C"/><stop offset="1" stop-color="#6B432C"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#604936" flood-opacity="0.25"/></filter>
+  </defs>
+  <rect width="600" height="420" fill="url(#bg)"/>
+  <ellipse cx="300" cy="360" rx="130" ry="22" fill="#7A634C" opacity="0.2"/>
+  <path d="M218 92h164l-20 246c-2 22-20 38-42 38h-40c-22 0-40-16-42-38Z" fill="url(#glass)" stroke="#FFFFFF" stroke-width="4" filter="url(#shadow)"/>
+  <path d="M230 148h140l-16 190c-2 18-16 30-34 30h-40c-18 0-32-12-34-30Z" fill="url(#coffee)"/>
+  <g fill="#FFFFFF" opacity="0.5"><rect x="248" y="176" width="36" height="36" rx="8" transform="rotate(-14 266 194)"/><rect x="306" y="214" width="40" height="40" rx="8" transform="rotate(18 326 234)"/><rect x="252" y="264" width="34" height="34" rx="8" transform="rotate(10 269 281)"/></g>
+  <path d="M374 172c46 4 58 36 48 74-8 30-30 46-58 44" stroke="#F6F1E8" stroke-width="14" fill="none" stroke-linecap="round"/>
+  <path d="M272 68c-14-26-6-46 16-56" stroke="#FFFFFF" stroke-width="7" fill="none" opacity="0.65" stroke-linecap="round"/>
+</svg>

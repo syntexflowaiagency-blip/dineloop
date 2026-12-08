@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" role="img" aria-label="Garlic bread illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#F0E4D2"/><stop offset="1" stop-color="#D8BFA1"/></linearGradient>
+    <linearGradient id="bread" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#F2C87C"/><stop offset="1" stop-color="#D69343"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#6E4B2C" flood-opacity="0.25"/></filter>
+  </defs>
+  <rect width="600" height="420" fill="url(#bg)"/>
+  <ellipse cx="300" cy="330" rx="210" ry="44" fill="#8C623C" opacity="0.28"/>
+  <rect x="118" y="262" width="364" height="58" rx="24" fill="#9B6A3F" filter="url(#shadow)"/>
+  <rect x="130" y="270" width="340" height="34" rx="17" fill="#B98450"/>
+  <g filter="url(#shadow)">
+    <path d="M170 262l104-118c10-12 28-12 38 0l104 118Z" fill="url(#bread)"/>
+    <path d="M182 258l100-108 100 108Z" fill="#F7DDA4"/>
+    <path d="M186 252l96-100 96 100Z" fill="#FBE9BC"/>
+    <path d="M244 262l-48-84M300 262l-32-100M356 262l22-84" stroke="#D79A4B" stroke-width="8" stroke-linecap="round" opacity="0.7"/>
+  </g>
+  <g fill="#4A8B52"><circle cx="250" cy="204" r="6"/><circle cx="312" cy="188" r="5"/><circle cx="344" cy="226" r="6"/><circle cx="214" cy="236" r="5"/></g>
+  <g fill="#FFF4D2" opacity="0.9"><circle cx="276" cy="218" r="4"/><circle cx="330" cy="210" r="4"/><circle cx="228" cy="190" r="4"/></g>
+</svg>

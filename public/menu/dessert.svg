@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" role="img" aria-label="Chocolate brownie and ice cream illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E7D8C8"/><stop offset="1" stop-color="#C8AC95"/></linearGradient>
+    <linearGradient id="brownie" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7A4028"/><stop offset="1" stop-color="#4A2417"/></linearGradient>
+    <radialGradient id="cream" cx="40%" cy="35%" r="70%"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#EADDC8"/></radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#4A2A1A" flood-opacity="0.3"/></filter>
+  </defs>
+  <rect width="600" height="420" fill="url(#bg)"/>
+  <ellipse cx="300" cy="340" rx="180" ry="30" fill="#7A5A44" opacity="0.2"/>
+  <ellipse cx="300" cy="250" rx="200" ry="96" fill="#F7F3EA" filter="url(#shadow)"/>
+  <ellipse cx="300" cy="244" rx="178" ry="80" fill="#FFFFFF"/>
+  <path d="M196 250l108-78 112 58-104 84Z" fill="#B07A4B" opacity="0.6"/>
+  <path d="M196 236l108-78 112 58-104 84Z" fill="url(#brownie)"/>
+  <path d="M304 158l112 58-104 84-108-72Z" fill="#5B2E1C" opacity="0.55"/>
+  <g fill="#3B1B10" opacity="0.5"><circle cx="250" cy="196" r="7"/><circle cx="320" cy="220" r="6"/><circle cx="278" cy="232" r="5"/></g>
+  <path d="M270 150c-6-32 18-56 48-50 30 6 40 32 28 56Z" fill="url(#cream)"/>
+  <path d="M306 102c22 4 34 22 30 42" stroke="#DCCBB2" stroke-width="5" fill="none" opacity="0.7"/>
+  <path d="M338 108c8-14 26-16 36-6-8 14-26 18-36 6Z" fill="#EBD6A8"/>
+  <path d="M280 104c-10-12-8-28 4-36 10 12 10 28-4 36Z" fill="#4E8B55"/>
+</svg>
