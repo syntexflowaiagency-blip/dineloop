@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, Star } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -13,6 +14,7 @@ import { cn } from '@/lib/utils';
  */
 export function ReviewPrompt({ orderId, className }: { orderId: string; className?: string }) {
   const { snapshot, mutate } = useTableFlow();
+  const { pushToast } = useToast();
   const [rating, setRating] = useState(0);
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -35,8 +37,12 @@ export function ReviewPrompt({ orderId, className }: { orderId: string; classNam
       message: message.trim(),
     });
     setBusy(false);
-    if (result.ok) setSubmitted(true);
-    else setError(result.error ?? 'Could not submit your review.');
+    if (result.ok) {
+      setSubmitted(true);
+      pushToast({ tone: 'success', title: 'Thanks for your review!' });
+    } else {
+      setError(result.error ?? 'Could not submit your review.');
+    }
   }
 
   if (existing || submitted) {

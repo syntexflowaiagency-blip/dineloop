@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Clock3, Eye, Search } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, Money, StatusBadge } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, Money, PageSkeleton, StatusBadge } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { can, isActiveOrder, ORDER_LABELS, type OrderAction } from '@/lib/domain/rules';
@@ -32,6 +33,7 @@ function AdminOrdersContent() {
   const params = useSearchParams();
   const router = useRouter();
   const { snapshot, role, mutate } = useTableFlow();
+  const { pushToast } = useToast();
   const orderParam = params.get('order');
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [search, setSearch] = useState('');
@@ -58,16 +60,19 @@ function AdminOrdersContent() {
 
         const term = search.trim().toLowerCase();
         if (!term) return true;
-        const table = snapshot.tables.find((entry) => entry.id === order.tableId);
+        const table = order.tableId ? snapshot.tables.find((entry) => entry.id === order.tableId) : null;
         const itemText = order.items.map((item) => item.name).join(' ').toLowerCase();
         const paymentRefs = snapshot.payments
-          .filter((p) => p.orderId === order.id || p.sessionId === order.sessionId)
+          .filter((p) => p.orderId === order.id || (Boolean(order.sessionId) && p.sessionId === order.sessionId))
           .map((p) => `${p.transactionReference} ${p.receiptNumber ?? ''} ${p.gatewayReference ?? ''}`)
           .join(' ')
           .toLowerCase();
         return (
           String(order.orderNumber).includes(term) ||
           Boolean(table?.label.toLowerCase().includes(term)) ||
+          Boolean(order.customerName?.toLowerCase().includes(term)) ||
+          Boolean(order.pickupCode?.toLowerCase().includes(term)) ||
+          Boolean(order.loyaltyRewardCode?.toLowerCase().includes(term)) ||
           itemText.includes(term) ||
           order.notes.toLowerCase().includes(term) ||
           paymentRefs.includes(term)
@@ -76,13 +81,20 @@ function AdminOrdersContent() {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [snapshot, filter, search]);
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading orders…</div>;
+  if (!snapshot) return <PageSkeleton cards={4} />;
 
   const detail = snapshot.orders.find((order) => order.id === detailId) ?? null;
-  const tableLabel = (id: string) => snapshot.tables.find((entry) => entry.id === id)?.label ?? '—';
+  const tableLabel = (id: string | null) => (id ? snapshot.tables.find((entry) => entry.id === id)?.label ?? '—' : '—');
+  const orderChannelLabel = (order: Order) => {
+    if (order.tableId) return `Table ${tableLabel(order.tableId)}`;
+    if (order.fulfilmentMode === 'pickup') {
+      return `Pickup ${order.pickupCode || `#${order.orderNumber}`}${order.customerName ? ` · ${order.customerName}` : ''}`;
+    }
+    return `Counter ${order.pickupCode || `#${order.orderNumber}`}${order.customerName ? ` · ${order.customerName}` : ''}`;
+  };
 
   const detailPayments = detail
-    ? snapshot.payments.filter((payment) => payment.orderId === detail.id || payment.sessionId === detail.sessionId)
+    ? snapshot.payments.filter((payment) => payment.orderId === detail.id || (Boolean(detail.sessionId) && payment.sessionId === detail.sessionId))
     : [];
   const detailIntents = detail
     ? snapshot.paymentIntents.filter((intent) => intent.orderIds.includes(detail.id))
@@ -96,7 +108,13 @@ function AdminOrdersContent() {
     setBusyId(order.id);
     setActionError(null);
     const result = await mutate({ type: 'TRANSITION_ORDER', role, orderId: order.id, action });
-    if (!result.ok) setActionError(result.error ?? 'Could not update order.');
+    if (result.ok) {
+      pushToast({ tone: 'success', title: `Order #${order.orderNumber} updated`, description: `Action: ${action.replace('_', ' ')}` });
+    } else {
+      const msg = result.error ?? 'Could not update order.';
+      setActionError(msg);
+      pushToast({ tone: 'error', title: 'Update failed', description: msg });
+    }
     setConfirmCancelId(null);
     setBusyId(null);
   }
@@ -105,7 +123,13 @@ function AdminOrdersContent() {
     setBusyId(order.id);
     setActionError(null);
     const result = await mutate({ type: 'SET_DELAY', role, orderId: order.id, delayed: !order.delayed });
-    if (!result.ok) setActionError(result.error ?? 'Could not update delay status.');
+    if (result.ok) {
+      pushToast({ tone: 'info', title: !order.delayed ? `Order #${order.orderNumber} flagged delayed` : `Delay cleared for #${order.orderNumber}` });
+    } else {
+      const msg = result.error ?? 'Could not update delay status.';
+      setActionError(msg);
+      pushToast({ tone: 'error', title: 'Update failed', description: msg });
+    }
     setBusyId(null);
   }
 
@@ -182,11 +206,13 @@ function AdminOrdersContent() {
                 <td className="px-4 py-3 font-semibold text-ink">
                   <div className="flex flex-wrap items-center gap-2">
                     #{order.orderNumber}
+                    {order.isComplimentary && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-forestText">Loyalty</span>}
+                    {order.isPreorder && <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-forestText">Preorder</span>}
                     {order.delayed && <span className="rounded-full bg-amber/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#7a551c]">Delayed</span>}
                     {order.paymentStatus === 'pending' && <span className="rounded-full bg-terracotta/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-terracotta">Paying</span>}
                   </div>
                 </td>
-                <td className="px-4 py-3 text-muted">{tableLabel(order.tableId)}</td>
+                <td className="px-4 py-3 text-muted">{orderChannelLabel(order)}</td>
                 <td className="px-4 py-3"><StatusBadge status={order.status} /></td>
                 <td className="px-4 py-3"><StatusBadge status={order.paymentStatus} kind="payment" /></td>
                 <td className="px-4 py-3 text-muted">{order.items.reduce((sum, item) => sum + item.quantity, 0)}</td>
@@ -231,7 +257,7 @@ function AdminOrdersContent() {
               <div className="flex flex-wrap items-start justify-between gap-3 pr-8">
                 <div>
                   <DialogTitle>Order #{detail.orderNumber}</DialogTitle>
-                  <DialogDescription>Table {tableLabel(detail.tableId)} · placed {formatTime(detail.createdAt)} · ETA ≈ {detail.estimatedMinutes} min</DialogDescription>
+                  <DialogDescription>{orderChannelLabel(detail)} · placed {formatTime(detail.createdAt)} · ETA ≈ {detail.estimatedMinutes} min</DialogDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {detail.delayed && <span className="rounded-full bg-amber/25 px-2.5 py-1 text-xs font-bold uppercase text-[#7a551c]">Delayed</span>}

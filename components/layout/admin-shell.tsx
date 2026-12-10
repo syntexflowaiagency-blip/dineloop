@@ -38,34 +38,45 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const { snapshot, role, staff, signOut } = useTableFlow();
   const openRequests = (snapshot?.assistance ?? []).filter((entry) => entry.status !== 'resolved').length;
   const readyOrders = (snapshot?.orders ?? []).filter((entry) => entry.status === 'ready').length;
-  const attentionCount = openRequests + readyOrders;
+  const activeOrders = (snapshot?.orders ?? []).filter((entry) => ['new', 'preparing', 'ready', 'served'].includes(entry.status)).length;
+  const cashPending = (snapshot?.payments ?? []).filter((entry) => entry.method === 'cash' && entry.status === 'pending').length;
+  const attentionCount = openRequests + readyOrders + cashPending;
 
   return (
     <div className="min-h-screen bg-surface">
-      <header className="no-print border-b border-line bg-card">
-        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 md:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-forest text-sm font-bold tracking-wider text-white">
+      <header className="no-print sticky top-0 z-30 border-b border-line bg-card/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-2 px-4 py-3 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-forest text-sm font-bold tracking-wider text-white">
               {snapshot?.restaurant.logoUrl ? (
                 <img src={snapshot.restaurant.logoUrl} alt={`${snapshot.restaurant.name} logo`} className="h-full w-full object-contain p-1" />
-              ) : (snapshot?.restaurant.logoText ?? 'TF').slice(0, 3)}
+              ) : (snapshot?.restaurant.logoText ?? 'DL').slice(0, 3)}
             </div>
-            <div>
-              <div className="text-sm font-bold tracking-tight text-ink">TableFlow Admin</div>
-              <div className="text-xs text-muted">{snapshot?.restaurant.name ?? 'Café setup pending'}</div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-sm font-bold tracking-tight text-ink">DineLoop Admin</span>
+                {attentionCount > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[10px] font-bold text-white md:hidden">
+                    {attentionCount}
+                  </span>
+                )}
+              </div>
+              <div className="truncate text-xs text-muted">{snapshot?.restaurant.name ?? 'Café setup pending'}</div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted sm:inline">
-              Demo · {snapshot?.adapter === 'supabase' ? 'Supabase connected' : 'Local data'}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <span className="hidden rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted lg:inline">
+              {snapshot?.adapter === 'supabase' ? 'Supabase connected' : 'Local store'}
             </span>
             <NotificationBell role={role} />
-            <RoleBadge role={staff?.role ?? role} />
-            <ThemeToggle />
+            <div className="hidden sm:block">
+              <RoleBadge role={staff?.role ?? role} />
+            </div>
+            <ThemeToggle compact />
             <button
               type="button"
               onClick={() => void signOut().then(() => { window.location.href = '/login'; })}
-              className="tf-btn-secondary px-3 py-1.5 text-xs"
+              className="tf-btn-secondary min-h-9 px-2.5 py-1.5 text-xs sm:px-3"
             >
               Sign out
             </button>
@@ -75,31 +86,37 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       <div className="mx-auto flex max-w-[1500px] flex-col md:flex-row">
         <aside className="no-print border-b border-line bg-card md:w-60 md:shrink-0 md:border-b-0 md:border-r">
-          <nav className="flex gap-1 overflow-x-auto px-3 py-3 md:sticky md:top-0 md:flex-col md:overflow-visible md:px-3 md:py-6">
+          <nav aria-label="Admin navigation" className="flex gap-1 overflow-x-auto px-3 py-2.5 md:sticky md:top-[65px] md:flex-col md:overflow-visible md:px-3 md:py-5">
             {nav.map((item) => {
               const active = item.href === '/admin' ? pathname === '/admin' : pathname.startsWith(item.href);
               const Icon = item.icon;
+              const badgeCount =
+                item.href === '/admin' ? attentionCount : item.href === '/admin/orders' ? activeOrders : 0;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={cn(
                     'flex min-h-10 shrink-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-colors',
-                    active ? 'bg-forest text-white' : 'text-muted hover:bg-accent/50 hover:text-ink',
+                    active ? 'bg-forest text-white shadow-card' : 'text-muted hover:bg-accent/50 hover:text-ink',
                   )}
                 >
-                  <span className="flex items-center gap-3">
-                    <Icon size={18} />
+                  <span className="flex items-center gap-2.5">
+                    <Icon size={17} />
                     {item.label}
                   </span>
-                  {item.href === '/admin' && attentionCount > 0 && (
+                  {badgeCount > 0 && (
                     <span
                       className={cn(
-                        'rounded-full px-2 py-0.5 text-[11px] font-bold',
-                        active ? 'bg-white/20 text-white' : 'bg-terracotta text-white',
+                        'rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+                        active
+                          ? 'bg-white/20 text-white'
+                          : item.href === '/admin'
+                            ? 'bg-terracotta text-white'
+                            : 'bg-accent text-forestText',
                       )}
                     >
-                      {attentionCount}
+                      {badgeCount}
                     </span>
                   )}
                 </Link>

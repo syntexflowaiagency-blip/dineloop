@@ -4,7 +4,7 @@ import { normalizeFulfilmentModes } from '@/lib/domain/rules';
 import { createSeedSnapshot } from '@/lib/domain/seed';
 import type { Snapshot } from '@/lib/domain/types';
 import type { Mutation } from '@/lib/domain/reducer';
-import { FIXED_THEME } from '@/lib/setup/colors';
+import { isThemePresetId, themeForPreset } from '@/lib/theme/presets';
 
 export interface DataAdapter {
   readonly name: 'local' | 'supabase';
@@ -22,6 +22,7 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
   const restaurant = value.restaurant ?? defaults;
   const menuItems = value.menuItems ?? [];
   const storedSettings = restaurant.settings ?? defaults.settings;
+  const themePreset = isThemePresetId(restaurant.themePreset) ? restaurant.themePreset : 'neutral';
   return {
     ...value,
     restaurant: {
@@ -32,7 +33,8 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
         restaurant.businessType ?? defaults.businessType,
         restaurant.fulfilmentModes ?? defaults.fulfilmentModes,
       ),
-      theme: { ...FIXED_THEME },
+      themePreset,
+      theme: themeForPreset(themePreset),
       settings: {
         ...defaults.settings,
         ...storedSettings,
@@ -45,6 +47,9 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
     },
     orders: (value.orders ?? []).map((order) => ({
       ...order,
+      tableId: order.tableId ?? null,
+      sessionId: order.sessionId ?? null,
+      fulfilmentMode: order.fulfilmentMode ?? 'table',
       estimatedMinutes: estimateOrderMinutes(order, menuItems),
       receivedAt: order.receivedAt ?? null,
       servedResponse:
@@ -56,6 +61,11 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
     notifications: value.notifications ?? [],
     loyaltyActivity: value.loyaltyActivity ?? [],
     loyaltyRewards: value.loyaltyRewards ?? [],
+    pairings: (value.pairings ?? []).filter((pairing) => {
+      const ids = new Set((value.menuItems ?? []).map((item) => item.id));
+      return ids.has(pairing.menuItemId) && ids.has(pairing.recommendedMenuItemId);
+    }),
+    recommendationEvents: value.recommendationEvents ?? [],
     assistance: (value.assistance ?? []).map((request) => ({
       ...request,
       escalatedAt: request.escalatedAt ?? null,

@@ -4,13 +4,14 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import {
-  Banknote, CheckCircle2, CircleAlert, CreditCard, ExternalLink, Loader2, Printer, ReceiptText, RefreshCw, ShieldCheck, Star, XCircle,
+  Banknote, CheckCircle2, CircleAlert, CreditCard, Download, ExternalLink, FileText, Loader2, Printer, ReceiptText, RefreshCw, ShieldCheck, Star, XCircle,
 } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { LoyaltyCard } from '@/components/customer/loyalty-card';
 import { ReviewPrompt } from '@/components/customer/review-prompt';
-import { EmptyState, Money, StatusBadge } from '@/components/shared/ui-bits';
+import { EmptyState, Money, PageSkeleton, StatusBadge } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { useGuestToken } from '@/lib/guest';
 import type { PaymentStatus } from '@/lib/domain/types';
@@ -79,16 +80,23 @@ type SessionBill = {
   latestIntent: { id: string; status: string; gateway: string; amountPaise: number } | null;
 };
 
+type InvoicePreview = {
+  invoiceNumber: string;
+  taxBreakup: Array<{ label: string; rateBps: number; amountPaise: number }>;
+};
+
 function BillContent() {
   const params = useParams<{ orderId: string }>();
   const search = useSearchParams();
   const { snapshot, mutate, refresh } = useTableFlow();
+  const { pushToast } = useToast();
   const guestToken = useGuestToken();
   const [tipPercent, setTipPercent] = useState(0);
   const [customTip, setCustomTip] = useState('');
   const [busy, setBusy] = useState<'success' | 'failure' | 'intent' | 'razorpay' | 'verifying' | 'cancelling' | 'refresh' | 'bill_request' | 'cash' | null>(null);
   const [intentId, setIntentId] = useState<string | null>(null);
   const [sessionBill, setSessionBill] = useState<SessionBill | null>(null);
+  const [invoice, setInvoice] = useState<InvoicePreview | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [payNotice, setPayNotice] = useState<string | null>(null);
 
@@ -97,7 +105,9 @@ function BillContent() {
   const loadBill = useCallback(async () => {
     if (!order) return;
     try {
-      const res = await fetch(`/api/sessions/${order.sessionId}/bill`, { cache: 'no-store' });
+      const headers = guestToken ? { 'x-guest-token': guestToken } : undefined;
+      const endpoint = order.sessionId ? `/api/sessions/${order.sessionId}/bill` : `/api/orders/${order.id}/bill`;
+      const res = await fetch(endpoint, { cache: 'no-store', headers });
       if (res.ok) {
         const data = (await res.json()) as SessionBill;
         setSessionBill(data);
@@ -105,14 +115,26 @@ function BillContent() {
           setIntentId(data.latestIntent.id);
         }
       }
+      const invoiceRes = await fetch(`/api/orders/${order.id}/invoice?format=json`, { cache: 'no-store', headers });
+      if (invoiceRes.ok) {
+        const invoiceData = (await invoiceRes.json()) as InvoicePreview;
+        setInvoice(invoiceData);
+      }
     } catch {
       // snapshot totals remain the fallback
     }
-  }, [order]);
+  }, [order, guestToken]);
 
   useEffect(() => { void loadBill(); }, [loadBill]);
 
-  if (!snapshot) return <main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading bill…</main>;
+  if (!snapshot) {
+    return (
+      <main className="min-h-screen bg-surface">
+        <DemoBanner compact />
+        <PageSkeleton cards={3} />
+      </main>
+    );
+  }
 
   if (!order) {
     return (
@@ -122,23 +144,33 @@ function BillContent() {
     );
   }
 
-  const table = snapshot.tables.find((entry) => entry.id === order.tableId);
-  const tableQuery = search.get('table') ?? String(table?.tableNumber ?? 7);
-  const sessionOrders = snapshot.orders.filter((o) => o.sessionId === order.sessionId && o.status !== 'cancelled');
+  const table = order.tableId ? snapshot.tables.find((entry) => entry.id === order.tableId) : null;
+  const tableQuery = search.get('table') ?? (table ? String(table.tableNumber) : '');
+  const backSuffix = tableQuery ? `?table=${tableQuery}` : `?mode=${order.fulfilmentMode ?? 'counter'}`;
+  const sessionOrders = order.sessionId
+    ? snapshot.orders.filter((o) => o.sessionId === order.sessionId && o.status !== 'cancelled')
+    : [order];
   const unpaidOrders = sessionOrders.filter(
     (o) => o.paymentStatus === 'unpaid' || o.paymentStatus === 'failed' || o.paymentStatus === 'pending' || o.paymentStatus === 'cash_pending',
   );
   const cashPending = sessionOrders.some((o) => o.paymentStatus === 'cash_pending');
   const sessionTotal = unpaidOrders.reduce((sum, o) => sum + o.totalPaise, 0);
   const displayAmount = sessionBill?.amountPaise ?? sessionTotal;
-  const customPaise = Math.max(0, Math.round(Number(customTip || 0) * 100));
+  const parsedCustom = Number(customTip);
+  const customPaise = Number.isFinite(parsedCustom) && parsedCustom > 0 ? Math.min(100_000, Math.round(parsedCustom * 100)) : 0;
   const tipPaise = customPaise || Math.round((displayAmount * tipPercent) / 100);
   const billTotal = displayAmount + tipPaise;
   const latestPayment = snapshot.payments
-    .filter((payment) => payment.sessionId === order.sessionId || unpaidOrders.some((o) => o.id === payment.orderId) || payment.orderId === order.id)
+    .filter((payment) =>
+      (Boolean(order.sessionId) && payment.sessionId === order.sessionId) ||
+      unpaidOrders.some((o) => o.id === payment.orderId) ||
+      payment.orderId === order.id,
+    )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const latestIntent = snapshot.paymentIntents
-    .filter((intent) => intent.sessionId === order.sessionId)
+    .filter((intent) =>
+      order.sessionId ? intent.sessionId === order.sessionId : intent.orderIds.includes(order.id),
+    )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
   const configuredProvider = snapshot.restaurant.settings.payments.provider;
@@ -314,10 +346,13 @@ function BillContent() {
     }
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (guestToken) headers['x-guest-token'] = guestToken;
+      const targetBody = order!.sessionId ? { sessionId: order!.sessionId, tipPaise } : { orderId: order!.id, tipPaise };
       const res = await fetch('/api/payments/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: order!.sessionId, tipPaise }),
+        headers,
+        body: JSON.stringify(targetBody),
       });
       const data = await res.json();
       if (!res.ok || !data?.checkout?.orderId || !data?.checkout?.keyId) {
@@ -338,13 +373,16 @@ function BillContent() {
     setPayError(null);
     setPayNotice(null);
     let targetIntent = intentId ?? (hasOpenCreatedIntent ? latestIntent?.id : null) ?? null;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (guestToken) headers['x-guest-token'] = guestToken;
     if (!targetIntent || latestIntent?.status === 'failed' || latestIntent?.status === 'cancelled') {
       setBusy('intent');
       try {
+        const targetBody = order!.sessionId ? { sessionId: order!.sessionId, tipPaise } : { orderId: order!.id, tipPaise };
         const res = await fetch('/api/payments/intent', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: order!.sessionId, tipPaise }),
+          headers,
+          body: JSON.stringify(targetBody),
         });
         const data = await res.json();
         if (!res.ok) { setPayError(data?.error?.message ?? 'Could not create payment intent.'); setBusy(null); return; }
@@ -358,7 +396,7 @@ function BillContent() {
     try {
       const res = await fetch('/api/payments/simulate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ intentId: targetIntent, outcome }),
       });
       const data = await res.json();
@@ -372,14 +410,14 @@ function BillContent() {
   }
 
   async function requestPaperBill() {
-    if (!table) return;
+    if (!table || !order?.sessionId) return;
     setBusy('bill_request');
     setPayError(null);
     const result = await mutate({
       type: 'REQUEST_BILL',
       role: 'customer',
-      sessionId: order!.sessionId,
-      orderId: order!.id,
+      sessionId: order.sessionId,
+      orderId: order.id,
     });
     setBusy(null);
     if (result.ok) setPayNotice('Bill request sent to the restaurant team. The preview above stays read-only.');
@@ -394,13 +432,16 @@ function BillContent() {
     const result = await mutate({
       type: 'REQUEST_CASH_PAYMENT',
       role: 'customer',
-      sessionId: order!.sessionId,
+      ...(order!.sessionId ? { sessionId: order!.sessionId } : { orderId: order!.id }),
     });
     setBusy(null);
     if (result.ok) {
       setPayNotice('Cash payment requested. Please pay at reception; staff will confirm the bill once collected.');
+      pushToast({ tone: 'info', title: 'Cash payment requested', description: 'Please pay at reception so staff can confirm.' });
     } else {
-      setPayError(result.error ?? 'Could not start the cash payment.');
+      const msg = result.error ?? 'Could not start the cash payment.';
+      setPayError(msg);
+      pushToast({ tone: 'error', title: 'Cash request failed', description: msg });
     }
     await refresh();
     await loadBill();
@@ -408,9 +449,14 @@ function BillContent() {
 
   const paidPayment = allPaid
     ? snapshot.payments
-        .filter((p) => (p.sessionId === order.sessionId || sessionOrders.some((o) => o.id === p.orderId)) && p.status === 'succeeded')
+        .filter((p) => ((Boolean(order.sessionId) && p.sessionId === order.sessionId) || sessionOrders.some((o) => o.id === p.orderId)) && p.status === 'succeeded')
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
     : null;
+  const channelLabel = table
+    ? `Table ${table.label}`
+    : order.fulfilmentMode === 'pickup'
+      ? `Pickup ${order.pickupCode || `#${order.orderNumber}`}`
+      : `Counter ${order.pickupCode || `#${order.orderNumber}`}`;
 
   return (
     <main className="min-h-screen bg-surface pb-20">
@@ -419,10 +465,10 @@ function BillContent() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-muted">
-              Session bill · Table {table?.label} · {unpaidOrders.length} unpaid order{unpaidOrders.length === 1 ? '' : 's'}
+              {order.sessionId ? 'Session bill' : 'Order bill'} · {channelLabel} · {unpaidOrders.length} unpaid order{unpaidOrders.length === 1 ? '' : 's'}
             </div>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
-              {allPaid ? 'Table receipt' : 'Pay for your table'}
+              {allPaid ? (order.isComplimentary ? 'Complimentary loyalty receipt' : order.sessionId ? 'Table receipt' : 'Order receipt') : order.sessionId ? 'Pay for your table' : 'Pay for your order'}
             </h1>
           </div>
           <StatusBadge status={sessionPaymentStatus} kind="payment" />
@@ -447,9 +493,16 @@ function BillContent() {
                   )}
                 </div>
               </div>
-              <Button className="no-print" size="sm" variant="secondary" onClick={() => window.print()}>
-                <Printer size={14} /> Print receipt
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button className="no-print" size="sm" variant="secondary" onClick={() => window.print()}>
+                  <Printer size={14} /> Print receipt
+                </Button>
+                <Button className="no-print" size="sm" variant="secondary" asChild>
+                  <a href={`/api/orders/${order.id}/invoice`} target="_blank" rel="noreferrer">
+                    <FileText size={14} /> PDF invoice
+                  </a>
+                </Button>
+              </div>
             </div>
           </section>
         )}
@@ -462,7 +515,10 @@ function BillContent() {
         )}
 
         <div className="mt-6 rounded-card border border-line bg-card p-5">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-ink"><ReceiptText size={16} /> Itemised bill</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-ink"><ReceiptText size={16} /> Itemised bill</h2>
+            {invoice && <span className="font-mono text-xs font-semibold text-muted">{invoice.invoiceNumber}</span>}
+          </div>
           <div className="mt-4 space-y-4">
             {sessionOrders.map((sessionOrder) => (
               <div key={sessionOrder.id} className={sessionOrder.paymentStatus === 'paid' && !allPaid ? 'opacity-65' : ''}>
@@ -486,6 +542,12 @@ function BillContent() {
           </div>
           <dl className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
             <div className="flex justify-between text-muted"><dt>Orders total</dt><dd><Money paise={sessionOrders.reduce((s, o) => s + o.totalPaise, 0)} /></dd></div>
+            {invoice && invoice.taxBreakup.length > 0 && invoice.taxBreakup.map((tax) => (
+              <div key={tax.label} className="flex justify-between text-muted">
+                <dt>{tax.label} @ {(tax.rateBps / 100).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}%</dt>
+                <dd><Money paise={tax.amountPaise} /></dd>
+              </div>
+            ))}
             <div className="flex justify-between text-muted"><dt>Already paid</dt><dd><Money paise={sessionBill?.paidPaise ?? sessionOrders.filter((o) => o.paymentStatus === 'paid').reduce((s, o) => s + o.totalPaise, 0)} /></dd></div>
             <div className="flex justify-between text-muted"><dt>Outstanding</dt><dd><Money paise={displayAmount} /></dd></div>
             {!allPaid && <div className="flex justify-between text-muted"><dt>Tip</dt><dd>{formatINR(tipPaise)}</dd></div>}
@@ -637,7 +699,7 @@ function BillContent() {
               </div>
             )}
 
-            {!cashPending && snapshot.restaurant.settings.payments.cashEnabled && (
+            {!cashPending && !isPendingVerification && snapshot.restaurant.settings.payments.cashEnabled && (
               <div className="mt-4 border-t border-line pt-3">
                 <Button variant="secondary" onClick={() => void requestCashPayment()} disabled={busy !== null}>
                   <Banknote size={16} /> {busy === 'cash' ? 'Requesting…' : 'Pay cash at reception'}
@@ -680,9 +742,10 @@ function BillContent() {
         )}
 
         <div className="no-print mt-6 flex flex-wrap gap-3">
-          <Button asChild variant="secondary"><Link href={`/feedback/${order.id}?table=${tableQuery}`}><Star size={15} /> Leave feedback</Link></Button>
-          <Button asChild variant="ghost"><Link href={`/orders/${order.id}?table=${tableQuery}`}>Back to tracking</Link></Button>
-          <Button asChild variant="ghost"><Link href={`/menu/${snapshot.restaurant.slug}?table=${tableQuery}`}><ExternalLink size={15} /> Order more</Link></Button>
+          <Button asChild variant="secondary"><a href={`/api/orders/${order.id}/invoice`} target="_blank" rel="noreferrer"><Download size={15} /> Download PDF invoice</a></Button>
+          <Button asChild variant="secondary"><Link href={`/feedback/${order.id}${backSuffix}`}><Star size={15} /> Leave feedback</Link></Button>
+          <Button asChild variant="ghost"><Link href={`/orders/${order.id}${backSuffix}`}>Back to tracking</Link></Button>
+          <Button asChild variant="ghost"><Link href={`/menu/${snapshot.restaurant.slug}${backSuffix}`}><ExternalLink size={15} /> Order more</Link></Button>
         </div>
       </div>
     </main>
@@ -691,7 +754,7 @@ function BillContent() {
 
 export default function BillPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading bill…</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-surface"><PageSkeleton cards={3} /></main>}>
       <BillContent />
     </Suspense>
   );

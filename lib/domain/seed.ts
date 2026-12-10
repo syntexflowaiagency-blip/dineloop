@@ -1,5 +1,6 @@
 import { estimateOrderMinutes } from './eta';
 import { calculateTotals, priceCartLine } from './rules';
+import { themeForPreset } from '@/lib/theme/presets';
 import type {
   AssistanceRequest,
   CartLine,
@@ -8,6 +9,7 @@ import type {
   Feedback,
   MenuCategory,
   MenuItem,
+  MenuItemPairing,
   Order,
   OrderItem,
   Payment,
@@ -28,14 +30,8 @@ const restaurant: Restaurant = {
   tagline: 'Warm food, unhurried moments.',
   logoText: 'OLIVE',
   logoUrl: '',
-  theme: {
-    primary: '#153C35',
-    primaryDark: '#102F2A',
-    accent: '#D6E8DD',
-    surface: '#F6F3EC',
-    ink: '#252825',
-    source: 'default',
-  },
+  theme: themeForPreset('neutral'),
+  themePreset: 'neutral',
   address: '18 Olive Street, Indiranagar, Bengaluru',
   phone: '+91 80 4111 2244',
   email: 'hello@olivekitchen.example',
@@ -238,6 +234,23 @@ const menuItems: MenuItem[] = [
   },
 ];
 
+/**
+ * Seeded pairings demonstrate the deterministic category model. Owner edits in
+ * Settings override these weights; manual pairs always sort first.
+ */
+const pairings: MenuItemPairing[] = [
+  { id: 'pair_margherita_garlic', restaurantId: RESTAURANT_ID, menuItemId: 'item_margherita', recommendedMenuItemId: 'item_garlic_bread', weight: 90, source: 'manual' },
+  { id: 'pair_margherita_lemonade', restaurantId: RESTAURANT_ID, menuItemId: 'item_margherita', recommendedMenuItemId: 'item_lemonade', weight: 60, source: 'category' },
+  { id: 'pair_farmhouse_garlic', restaurantId: RESTAURANT_ID, menuItemId: 'item_farmhouse', recommendedMenuItemId: 'item_garlic_bread', weight: 80, source: 'category' },
+  { id: 'pair_farmhouse_cold_coffee', restaurantId: RESTAURANT_ID, menuItemId: 'item_farmhouse', recommendedMenuItemId: 'item_cold_coffee', weight: 55, source: 'category' },
+  { id: 'pair_penne_brownie', restaurantId: RESTAURANT_ID, menuItemId: 'item_penne', recommendedMenuItemId: 'item_brownie', weight: 70, source: 'category' },
+  { id: 'pair_penne_masala', restaurantId: RESTAURANT_ID, menuItemId: 'item_penne', recommendedMenuItemId: 'item_masala', weight: 45, source: 'category' },
+  { id: 'pair_alfredo_cake', restaurantId: RESTAURANT_ID, menuItemId: 'item_alfredo', recommendedMenuItemId: 'item_cake', weight: 65, source: 'category' },
+  { id: 'pair_pesto_lemonade', restaurantId: RESTAURANT_ID, menuItemId: 'item_pesto', recommendedMenuItemId: 'item_lemonade', weight: 50, source: 'category' },
+  { id: 'pair_brownie_cold_coffee', restaurantId: RESTAURANT_ID, menuItemId: 'item_brownie', recommendedMenuItemId: 'item_cold_coffee', weight: 85, source: 'manual' },
+  { id: 'pair_cake_masala', restaurantId: RESTAURANT_ID, menuItemId: 'item_cake', recommendedMenuItemId: 'item_masala', weight: 40, source: 'category' },
+];
+
 const sessions: TableSession[] = [
   { id: 'session_2', restaurantId: RESTAURANT_ID, tableId: 'table_2', openedAt: '2026-11-30T10:30:00.000Z', closedAt: '2026-11-30T11:40:00.000Z', status: 'closed', closedBy: 'staff_manager' },
   { id: 'session_4', restaurantId: RESTAURANT_ID, tableId: 'table_4', openedAt: '2026-11-30T11:10:00.000Z', closedAt: null, status: 'open', closedBy: null },
@@ -421,6 +434,8 @@ export function createSeedSnapshot(): Snapshot {
     notifications: [],
     loyaltyActivity: [],
     loyaltyRewards: [],
+    pairings: structuredClone(pairings),
+    recommendationEvents: [],
     feedback: structuredClone(feedback),
     assistance: structuredClone(assistance),
     customers: structuredClone(customers),

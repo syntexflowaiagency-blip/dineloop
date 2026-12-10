@@ -34,6 +34,7 @@ export function permissionForMutation(mutation: Mutation): Permission | 'server-
     case 'REPORT_ORDER_NOT_RECEIVED':
     case 'REQUEST_BILL':
     case 'REQUEST_CASH_PAYMENT':
+    case 'RECORD_RECOMMENDATION_EVENTS':
       return 'public';
 
     // Payment settlement is only reachable through the verified payment
@@ -59,6 +60,7 @@ export function permissionForMutation(mutation: Mutation): Permission | 'server-
     case 'UPDATE_RESTAURANT_PROFILE':
     case 'UPDATE_BUSINESS_PROFILE':
     case 'UPDATE_BRANDING':
+    case 'UPDATE_PAIRINGS':
     case 'IMPORT_MENU':
     case 'SET_TABLE_COUNT':
     case 'SET_DELAY':
@@ -76,6 +78,9 @@ export function permissionForMutation(mutation: Mutation): Permission | 'server-
     case 'UPSERT_CUSTOMER':
     case 'REDEEM_LOYALTY_REWARD':
     case 'CONFIRM_CASH_PAYMENT':
+    case 'REFUND_PAYMENT':
+    case 'REPLY_FEEDBACK':
+    case 'FLAG_FEEDBACK':
       return 'admin:manage';
 
     default:
@@ -105,7 +110,8 @@ export function authorizeMutation<T extends { type: string; role?: unknown; rest
     throw new DomainError('FORBIDDEN_DEMO_ACTION', 'Use the verified payment endpoints for this action.', 403);
   }
 
-  const { restaurantId: _ignoredRestaurantId, ...withoutRestaurantId } = mutation as T & { restaurantId?: unknown };
+  const withoutRestaurantId = { ...(mutation as T & { restaurantId?: unknown }) };
+  delete withoutRestaurantId.restaurantId;
 
   if (permission === 'public') {
     return { ...withoutRestaurantId, role: 'customer' } as unknown as T;

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { BellRing, CheckCircle2, CircleAlert, Loader2 } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { Button } from '@/components/ui/button';
 import type { Order } from '@/lib/domain/types';
 import { cn, formatTime } from '@/lib/utils';
@@ -25,6 +26,7 @@ export function ReadyNotification({
   compact?: boolean;
 }) {
   const { mutate } = useTableFlow();
+  const { pushToast } = useToast();
   const [busy, setBusy] = useState<'yes' | 'not_yet' | null>(null);
   const [answered, setAnswered] = useState<'served' | 'not_yet' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -53,8 +55,11 @@ export function ReadyNotification({
     if (result.ok) {
       setAnswered('served');
       setMessage('Thanks! We have let the team know your order reached the table.');
+      pushToast({ tone: 'success', title: `Order #${order.orderNumber} confirmed served` });
     } else {
-      setMessage(result.error ?? 'Could not confirm service. Please try again.');
+      const msg = result.error ?? 'Could not confirm service. Please try again.';
+      setMessage(msg);
+      pushToast({ tone: 'error', title: 'Could not confirm', description: msg });
     }
   }
 
@@ -66,17 +71,23 @@ export function ReadyNotification({
     if (result.ok) {
       setAnswered('not_yet');
       setMessage('Thanks — staff have been alerted. This order stays Ready until it reaches your table.');
+      pushToast({ tone: 'info', title: 'Staff alerted', description: `Order #${order.orderNumber} remains Ready.` });
     } else {
-      setMessage(result.error ?? 'Could not alert the team. Please call staff.');
+      const msg = result.error ?? 'Could not alert the team. Please call staff.';
+      setMessage(msg);
+      pushToast({ tone: 'error', title: 'Alert failed', description: msg });
     }
   }
+
+  const isPickupStyle = order.fulfilmentMode === 'counter' || order.fulfilmentMode === 'pickup';
+  const pickupLabel = order.pickupCode ? ` (${order.pickupCode})` : '';
 
   return (
     <section
       role="status"
       aria-live="polite"
       className={cn(
-        'rounded-card border border-forest/30 bg-forest/5 shadow-card',
+        'animate-slide-up-sm rounded-card border border-forest/30 bg-forest/5 shadow-card',
         compact ? 'p-4' : 'p-5',
         className,
       )}
@@ -87,13 +98,17 @@ export function ReadyNotification({
         </span>
         <div className="min-w-0 flex-1">
           <h2 className={cn('font-semibold text-ink', compact ? 'text-sm' : 'text-base')}>
-            Order #{order.orderNumber} is ready — has it been served?
+            {isPickupStyle
+              ? `Order #${order.orderNumber} is ready for pickup${pickupLabel}`
+              : `Order #${order.orderNumber} is ready — has it been served?`}
           </h2>
           <p className="mt-1 text-sm text-muted">
             {order.readyAt ? `Ready at ${formatTime(order.readyAt)}. ` : ''}
             {answered === 'not_yet'
-              ? 'The team has been alerted. You can still confirm once it reaches your table.'
-              : 'Let us know so the kitchen and floor team can close the loop.'}
+              ? 'The team has been alerted. You can still confirm once it reaches you.'
+              : isPickupStyle
+                ? 'Collect at the counter and tap below once picked up.'
+                : 'Let us know so the kitchen and floor team can close the loop.'}
           </p>
         </div>
       </div>
@@ -101,7 +116,7 @@ export function ReadyNotification({
       <div className={cn('flex flex-col gap-2 sm:flex-row', compact ? 'mt-3' : 'mt-4')}>
         <Button onClick={() => void confirmServed()} disabled={busy !== null} size={compact ? 'sm' : 'default'}>
           {busy === 'yes' ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
-          {busy === 'yes' ? 'Confirming…' : "Yes, it's served"}
+          {busy === 'yes' ? 'Confirming…' : isPickupStyle ? 'Yes, picked up' : "Yes, it's served"}
         </Button>
         <Button
           variant="secondary"

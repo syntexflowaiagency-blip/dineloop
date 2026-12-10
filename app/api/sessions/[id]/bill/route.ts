@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
+import { getStaffSession } from '@/lib/auth';
 import { sessionBill } from '@/lib/domain/rules';
 import { errorResponse } from '@/lib/server/respond';
+import { assertGuestPaymentTargetScope, customerScopeFromRequest } from '@/lib/server/scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,11 +11,15 @@ export const dynamic = 'force-dynamic';
  * Server-calculated session bill. The browser may display the same numbers, but
  * this endpoint is the authority used before creating a sandbox payment.
  */
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const adapter = await getAdapter();
     const snapshot = await adapter.getSnapshot();
+    const staff = await getStaffSession(request);
+    if (!staff) {
+      assertGuestPaymentTargetScope({ sessionId: id }, snapshot, customerScopeFromRequest(request).guestToken);
+    }
     const session = snapshot.sessions.find((entry) => entry.id === id);
     if (!session) {
       return NextResponse.json(

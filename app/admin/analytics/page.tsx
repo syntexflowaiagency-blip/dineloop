@@ -6,7 +6,7 @@ import {
 } from 'recharts';
 import { Clock3, TrendingUp } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState } from '@/components/shared/ui-bits';
+import { EmptyState, PageSkeleton } from '@/components/shared/ui-bits';
 import { formatINR } from '@/lib/utils';
 
 export default function AdminAnalyticsPage() {
@@ -65,7 +65,7 @@ export default function AdminAnalyticsPage() {
       .filter((entry) => entry.value > 0);
   }, [snapshot]);
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading analytics…</div>;
+  if (!snapshot) return <PageSkeleton cards={4} />;
 
   const paidRevenue = orders
     .filter((order) => order.paymentStatus === 'paid')

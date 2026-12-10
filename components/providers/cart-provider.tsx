@@ -11,7 +11,7 @@ interface CartContextValue {
   addLine: (line: CartLine) => void;
   updateQuantity: (key: string, quantity: number) => void;
   removeLine: (key: string) => void;
-  replaceLine: (line: CartLine) => void;
+  replaceLine: (line: CartLine, previousKey?: string) => void;
   clear: () => void;
 }
 
@@ -92,16 +92,28 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setLines((current) => current.filter((entry) => entry.key !== key));
   }, []);
 
-  const replaceLine = useCallback((line: CartLine) => {
+  const replaceLine = useCallback((line: CartLine, previousKey?: string) => {
+    const matchKey = previousKey || line.key;
     setLines((current) => {
       const capped = clampLines(current);
       const others = capped
-        .filter((entry) => entry.menuItemId === line.menuItemId && entry.key !== line.key)
+        .filter((entry) => entry.menuItemId === line.menuItemId && entry.key !== matchKey)
         .reduce((sum, entry) => sum + entry.quantity, 0);
       const allowed = MAX_QUANTITY_PER_ITEM - others;
-      if (allowed < 1) return capped.filter((entry) => entry.key !== line.key);
+      if (allowed < 1) return capped.filter((entry) => entry.key !== matchKey);
+      const clampedQty = Math.min(Math.max(1, Math.floor(line.quantity)), allowed);
+      const duplicateTarget = matchKey !== line.key && capped.some((entry) => entry.key === line.key);
+      if (duplicateTarget) {
+        return capped
+          .filter((entry) => entry.key !== matchKey)
+          .map((entry) =>
+            entry.key === line.key
+              ? { ...entry, quantity: Math.min(entry.quantity + clampedQty, MAX_QUANTITY_PER_ITEM) }
+              : entry,
+          );
+      }
       return capped.map((entry) =>
-        entry.key === line.key ? { ...line, quantity: Math.min(Math.floor(line.quantity), allowed) } : entry,
+        entry.key === matchKey ? { ...line, quantity: clampedQty } : entry,
       );
     });
   }, []);

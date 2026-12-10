@@ -3,10 +3,13 @@
 import { useState } from 'react';
 import { Info } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
+import { useToast } from '@/components/providers/toast-provider';
+import { PageSkeleton } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import type { BusinessType, FulfilmentMode, MenuItem, RestaurantSettings } from '@/lib/domain/types';
+import type { BusinessType, FulfilmentMode, MenuItem, RestaurantSettings, ThemePresetId } from '@/lib/domain/types';
 import { ALLOWED_FULFILMENT_MODES, BUSINESS_TYPE_LABELS, DEFAULT_FULFILMENT_MODES, FULFILMENT_LABELS } from '@/lib/domain/rules';
+import { THEME_PRESETS } from '@/lib/theme/presets';
 import { cn } from '@/lib/utils';
 
 function clamp(value: number, min: number, max: number) {
@@ -15,19 +18,20 @@ function clamp(value: number, min: number, max: number) {
 }
 
 export default function AdminSettingsPage() {
-  const { snapshot, mutate, role } = useTableFlow();
+  const { snapshot, mutate, role, mode, setMode } = useTableFlow();
+  const { pushToast } = useToast();
   const [form, setForm] = useState<RestaurantSettings | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [businessBusy, setBusinessBusy] = useState(false);
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading settings…</div>;
+  if (!snapshot) return <PageSkeleton cards={4} />;
 
   const current = form ?? snapshot.restaurant.settings;
   const restaurant = snapshot.restaurant;
   const menuItems = [...snapshot.menuItems].sort((a, b) => a.name.localeCompare(b.name) || a.sortOrder - b.sortOrder);
-  const targetVisits = Math.max(2, current.loyalty.eligibleVisits);
   const allowedModes = ALLOWED_FULFILMENT_MODES[snapshot.restaurant.businessType];
 
   function update<K extends keyof RestaurantSettings>(key: K, value: RestaurantSettings[K]) {
@@ -56,8 +60,11 @@ export default function AdminSettingsPage() {
     if (result.ok) {
       setSaved(true);
       setForm(null);
+      pushToast({ tone: 'success', title: 'Settings saved', description: 'Restaurant settings updated across all interfaces.' });
     } else {
-      setError(result.error ?? 'Settings could not be saved.');
+      const msg = result.error ?? 'Settings could not be saved.';
+      setError(msg);
+      pushToast({ tone: 'error', title: 'Save failed', description: msg });
     }
   }
 
@@ -72,8 +79,14 @@ export default function AdminSettingsPage() {
       fulfilmentModes: nextModes,
     });
     setBusinessBusy(false);
-    if (result.ok) setSaved(true);
-    else setError(result.error ?? 'Business configuration could not be saved.');
+    if (result.ok) {
+      setSaved(true);
+      pushToast({ tone: 'success', title: 'Business setup updated' });
+    } else {
+      const msg = result.error ?? 'Business configuration could not be saved.';
+      setError(msg);
+      pushToast({ tone: 'error', title: 'Update failed', description: msg });
+    }
   }
 
   function changeBusinessType(nextType: BusinessType) {
@@ -92,6 +105,27 @@ export default function AdminSettingsPage() {
       ? currentModes.filter((entry) => entry !== mode)
       : [...currentModes, mode];
     void updateBusiness(restaurant.businessType, next);
+  }
+
+  async function applyThemePreset(themePreset: ThemePresetId) {
+    if (themePreset === restaurant.themePreset || appearanceBusy) return;
+    setAppearanceBusy(true);
+    setError(null);
+    const result = await mutate({
+      type: 'UPDATE_BRANDING',
+      role,
+      logoUrl: restaurant.logoUrl,
+      theme: restaurant.theme,
+      themePreset,
+    });
+    setAppearanceBusy(false);
+    if (result.ok) {
+      pushToast({ tone: 'success', title: 'Brand theme updated', description: 'The palette now applies to this interface and future QR codes.' });
+    } else {
+      const msg = result.error ?? 'The brand theme could not be saved.';
+      setError(msg);
+      pushToast({ tone: 'error', title: 'Theme not saved', description: msg });
+    }
   }
 
   return (
@@ -151,6 +185,55 @@ export default function AdminSettingsPage() {
         </div>
       </Card>
 
+      <Card title="Appearance" description="Brand palette for this business and the display mode for this device. Changes apply instantly and stay saved.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {THEME_PRESETS.map((preset) => {
+            const active = restaurant.themePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                disabled={appearanceBusy}
+                onClick={() => void applyThemePreset(preset.id)}
+                className={cn(
+                  'rounded-xl border p-3 text-left transition-colors disabled:opacity-60',
+                  active ? 'border-forest bg-surface ring-2 ring-forest/20' : 'border-line bg-card hover:border-forest/40',
+                )}
+              >
+                <span className="flex gap-1.5" aria-hidden>
+                  {preset.swatches.map((color) => (
+                    <span key={color} className="h-6 w-6 rounded-full border border-black/10" style={{ backgroundColor: color }} />
+                  ))}
+                </span>
+                <span className="mt-2 block text-sm font-semibold text-ink">{preset.label}</span>
+                <span className="mt-0.5 block text-xs text-muted">{preset.description}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-5 border-t border-line pt-4">
+          <span className="tf-label">Display mode</span>
+          <div className="mt-2 inline-flex rounded-full border border-line bg-surface p-1">
+            {(['light', 'dark', 'system'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={mode === option}
+                onClick={() => setMode(option)}
+                className={cn(
+                  'min-h-8 rounded-full px-3 text-xs font-semibold transition-colors',
+                  mode === option ? 'bg-forest text-white' : 'text-muted hover:text-ink',
+                )}
+              >
+                {option === 'system' ? 'Auto' : option === 'light' ? 'Light' : 'Dark'}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted">Display mode is remembered on this device. The brand palette is shared with all staff and guests.</p>
+        </div>
+      </Card>
+
       <Card title="Billing & tax" description="Applied automatically to every order.">
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
@@ -181,6 +264,19 @@ export default function AdminSettingsPage() {
             />
             <p className="mt-1.5 text-xs text-muted">Calculated on the order subtotal. 0–100%.</p>
           </div>
+        </div>
+        <div className="mt-5">
+          <label className="tf-label" htmlFor="tax-breakup">Invoice GST breakup</label>
+          <select
+            id="tax-breakup"
+            className="tf-input"
+            value={current.taxBreakup ?? 'cgst_sgst'}
+            onChange={(event) => update('taxBreakup', event.target.value as RestaurantSettings['taxBreakup'])}
+          >
+            <option value="cgst_sgst">CGST + SGST (intra-state)</option>
+            <option value="igst">IGST (inter-state)</option>
+          </select>
+          <p className="mt-1.5 text-xs text-muted">Controls how the tax total is split on the downloadable PDF invoice.</p>
         </div>
         <div className="mt-5 border-t border-line pt-2">
           <ToggleRow label="Tipping" description="Allow guests to add an optional tip on the bill." checked={current.tippingEnabled} onChange={(value) => update('tippingEnabled', value)} />
@@ -280,7 +376,7 @@ export default function AdminSettingsPage() {
                 onChange={(value) => update('specials', { ...current.specials, todaySpecialMenuItemId: value })}
               />
               <div className="sm:col-span-2">
-                <label className="tf-label" htmlFor="special-label">Today's special label</label>
+                <label className="tf-label" htmlFor="special-label">Today&apos;s special label</label>
                 <input
                   id="special-label"
                   className="tf-input"

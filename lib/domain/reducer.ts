@@ -12,14 +12,16 @@ import {
   assertTransition,
   calculateTotals,
   DomainError,
+  FULFILMENT_LABELS,
   normalizeFulfilmentModes,
+  payableOrderForDirectBill,
   payableSessionOrders,
   priceCartLine,
   type OrderAction,
 } from './rules';
 import { createSeedSnapshot, DEMO_RESTAURANT_ID } from './seed';
 import { sanitizeRestaurantSettings } from './settings';
-import { FIXED_THEME } from '../setup/colors';
+import { isThemePresetId, themeForPreset } from '../theme/presets';
 import { menuCsvErrorSummary, parseMenuCsv, type ParsedGroup } from '../setup/csv';
 import { formatINR, makeId } from '../utils';
 import type {
@@ -37,6 +39,7 @@ import type {
   PaymentIntent,
   MenuCategory,
   MenuItem,
+  MenuItemPairing,
   Order,
   RestaurantProfile,
   RestaurantSettings,
@@ -44,6 +47,9 @@ import type {
   Role,
   Snapshot,
   StaffRecord,
+  StaffRole,
+  TableSession,
+  ThemePresetId,
 } from './types';
 
 export type Mutation =
@@ -55,10 +61,38 @@ export type Mutation =
       businessType: BusinessType;
       fulfilmentModes: FulfilmentMode[];
     }
-  | { type: 'UPDATE_BRANDING'; role: Role; logoUrl: string; theme: BrandTheme }
+  | { type: 'UPDATE_BRANDING'; role: Role; logoUrl: string; theme: BrandTheme; themePreset?: ThemePresetId }
+  | {
+      type: 'UPDATE_PAIRINGS';
+      role: Role;
+      pairings: Array<{
+        menuItemId: string;
+        recommendedMenuItemId: string;
+        weight: number;
+        source: MenuItemPairing['source'];
+      }>;
+    }
+  | {
+      type: 'RECORD_RECOMMENDATION_EVENTS';
+      role: Role;
+      menuItemIds: string[];
+      event: 'impression' | 'accept';
+      contextMenuItemIds?: string[];
+    }
   | { type: 'IMPORT_MENU'; role: Role; csv: string; mode: 'replace' | 'merge' }
   | { type: 'SET_TABLE_COUNT'; role: Role; count: number }
-  | { type: 'PLACE_ORDER'; role: Role; tableNumber: number; lines: CartLine[]; notes?: string; guestToken?: string }
+  | {
+      type: 'PLACE_ORDER';
+      role: Role;
+      tableNumber?: number | null;
+      fulfilmentMode?: FulfilmentMode;
+      customerName?: string;
+      customerPhone?: string;
+      pickupAt?: string | null;
+      lines: CartLine[];
+      notes?: string;
+      guestToken?: string;
+    }
   | { type: 'TRANSITION_ORDER'; role: Role; orderId: string; action: OrderAction; customerId?: string | null; guestToken?: string }
   | { type: 'CONFIRM_ORDER_SERVED'; role: Role; orderId: string }
   | { type: 'REPORT_ORDER_NOT_SERVED'; role: Role; orderId: string; note?: string }
@@ -77,6 +111,8 @@ export type Mutation =
     }
   | { type: 'TRANSITION_ASSISTANCE'; role: Role; requestId: string; action: 'acknowledge' | 'resolve' }
   | { type: 'CREATE_FEEDBACK'; role: Role; orderId: string; rating: number; message?: string }
+  | { type: 'REPLY_FEEDBACK'; role: Role; feedbackId: string; reply: string }
+  | { type: 'FLAG_FEEDBACK'; role: Role; feedbackId: string; flagged: boolean }
   | { type: 'UPSERT_MENU_ITEM'; role: Role; item: MenuItem }
   | { type: 'DUPLICATE_MENU_ITEM'; role: Role; itemId: string }
   | { type: 'SET_MENU_AVAILABILITY'; role: Role; itemIds: string[]; available: boolean }
@@ -98,14 +134,18 @@ export type Mutation =
       rewardId?: string;
       code?: string;
       activityId?: string;
+      /** Optional menu item or open table override when generating the complimentary kitchen ticket. */
+      menuItemId?: string;
+      tableNumber?: number | null;
       note?: string;
     }
-  | { type: 'REQUEST_CASH_PAYMENT'; role: Role; sessionId: string }
+  | { type: 'REQUEST_CASH_PAYMENT'; role: Role; sessionId?: string | null; orderId?: string | null }
   | { type: 'CONFIRM_CASH_PAYMENT'; role: Role; paymentId: string }
   | {
       type: 'CREATE_PAYMENT_INTENT';
       role: Role;
-      sessionId: string;
+      sessionId: string | null;
+      orderId?: string | null;
       tipPaise: number;
       /** Filled by the server gateway adapter; the client never supplies amounts. */
       gateway: 'razorpay_sandbox' | 'local_simulator';
@@ -129,6 +169,14 @@ export type Mutation =
       role: Role;
       intentId: string;
       reason?: string;
+    }
+  | {
+      type: 'REFUND_PAYMENT';
+      role: Role;
+      intentId: string;
+      amountPaise: number;
+      reason?: string;
+      gatewayRefundId?: string;
     };
 
 function nextVersion(snapshot: Snapshot): Snapshot {
@@ -141,6 +189,16 @@ function requireAdmin(role: Role) {
 
 function nextOrderNumber(orders: Order[]) {
   return orders.reduce((max, order) => Math.max(max, order.orderNumber), 100) + 1;
+}
+
+function orderLocationLabel(
+  snapshot: Snapshot,
+  order: Pick<Order, 'tableId' | 'fulfilmentMode' | 'pickupCode' | 'orderNumber'>,
+) {
+  const table = order.tableId ? snapshot.tables.find((entry) => entry.id === order.tableId) : null;
+  if (table) return `Table ${table.label}`;
+  if (order.fulfilmentMode === 'pickup') return `Pickup ${order.pickupCode || `#${order.orderNumber}`}`;
+  return `Counter ${order.pickupCode || `#${order.orderNumber}`}`;
 }
 
 /**
@@ -172,7 +230,7 @@ function recordVisitForPaidClosedOrder(
   customerId: string | null = null,
   guestToken?: string,
 ) {
-  if (order.status !== 'closed' || order.paymentStatus !== 'paid') return;
+  if (order.isComplimentary || order.status !== 'closed' || order.paymentStatus !== 'paid') return;
   recordLoyaltyVisit(snapshot, {
     sessionId: order.sessionId,
     orderId: order.id,
@@ -281,11 +339,79 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
     case 'UPDATE_BRANDING': {
       requireAdmin(mutation.role);
       const logoUrl = validateLogoUrl(mutation.logoUrl);
+      if (mutation.themePreset !== undefined && !isThemePresetId(mutation.themePreset)) {
+        throw new DomainError('VALIDATION_ERROR', 'Choose one of the available brand themes.');
+      }
+      const preset = mutation.themePreset ?? (isThemePresetId(snapshot.restaurant.themePreset) ? snapshot.restaurant.themePreset : 'neutral');
       snapshot.restaurant.logoUrl = logoUrl;
-      // Update 2: one fixed palette for every café. Appearance is a light/dark
-      // preference, never a per-café colour change.
-      snapshot.restaurant.theme = { ...FIXED_THEME };
+      snapshot.restaurant.themePreset = preset;
+      // The stored palette always follows the selected preset so QR codes and
+      // the payment gateway receive the same brand colours as the interface.
+      snapshot.restaurant.theme = themeForPreset(preset);
       snapshot.restaurant.setupCompleted = true;
+      return nextVersion(snapshot);
+    }
+
+    case 'UPDATE_PAIRINGS': {
+      requireAdmin(mutation.role);
+      const menuIds = new Set(snapshot.menuItems.map((item) => item.id));
+      const seen = new Set<string>();
+      const next: MenuItemPairing[] = [];
+      for (const entry of mutation.pairings ?? []) {
+        const source = entry.source;
+        if (!['manual', 'category', 'cooccurrence'].includes(source)) {
+          throw new DomainError('VALIDATION_ERROR', 'Unknown pairing source.');
+        }
+        if (!menuIds.has(entry.menuItemId) || !menuIds.has(entry.recommendedMenuItemId)) {
+          throw new DomainError('VALIDATION_ERROR', 'Pairings must reference menu items in this restaurant.');
+        }
+        if (entry.menuItemId === entry.recommendedMenuItemId) {
+          throw new DomainError('VALIDATION_ERROR', 'An item cannot be paired with itself.');
+        }
+        const weight = Math.round(Number(entry.weight));
+        if (!Number.isFinite(weight) || weight < 1 || weight > 100) {
+          throw new DomainError('VALIDATION_ERROR', 'Pairing weight must be between 1 and 100.');
+        }
+        const key = `${entry.menuItemId}|${entry.recommendedMenuItemId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        next.push({
+          id: makeId('pair'),
+          restaurantId: snapshot.restaurant.id,
+          menuItemId: entry.menuItemId,
+          recommendedMenuItemId: entry.recommendedMenuItemId,
+          weight,
+          source,
+        });
+      }
+      snapshot.pairings = next;
+      return nextVersion(snapshot);
+    }
+
+    case 'RECORD_RECOMMENDATION_EVENTS': {
+      // Telemetry only: unknown items are ignored, never rejected, so a stale
+      // strip can never block ordering or checkout.
+      if (mutation.event !== 'impression' && mutation.event !== 'accept') {
+        throw new DomainError('VALIDATION_ERROR', 'Unknown recommendation event.');
+      }
+      const available = new Set(snapshot.menuItems.filter((item) => item.available).map((item) => item.id));
+      const context = [...new Set((mutation.contextMenuItemIds ?? []).filter((id) => available.has(id)))];
+      const now = new Date().toISOString();
+      snapshot.recommendationEvents ??= [];
+      for (const menuItemId of [...new Set(mutation.menuItemIds ?? [])]) {
+        if (!available.has(menuItemId)) continue;
+        snapshot.recommendationEvents.unshift({
+          id: makeId('recevent'),
+          restaurantId: snapshot.restaurant.id,
+          menuItemId,
+          event: mutation.event,
+          contextMenuItemIds: context,
+          createdAt: now,
+        });
+      }
+      if (snapshot.recommendationEvents.length > 2000) {
+        snapshot.recommendationEvents.length = 2000;
+      }
       return nextVersion(snapshot);
     }
 
@@ -314,9 +440,9 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         snapshot.orders.flatMap((order) => order.items.flatMap((item) => item.options.map((option) => option.groupId))),
       );
 
-      let categories = replace ? [] : [...snapshot.categories];
-      let groups = replace ? [] : [...snapshot.groups];
-      let items = replace ? [] : [...snapshot.menuItems];
+      const categories = replace ? [] : [...snapshot.categories];
+      const groups = replace ? [] : [...snapshot.groups];
+      const items = replace ? [] : [...snapshot.menuItems];
 
       const upsert = <T extends { id: string }>(list: T[], value: T) => {
         const index = list.findIndex((entry) => entry.id === value.id);
@@ -469,10 +595,53 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
           409,
         );
       }
-      const table = snapshot.tables.find(
-        (entry) => entry.tableNumber === mutation.tableNumber && entry.active,
-      );
-      if (!table) throw new DomainError('NOT_FOUND', 'Table not found.', 404);
+
+      const requestedMode: FulfilmentMode =
+        mutation.fulfilmentMode ??
+        (Number.isInteger(mutation.tableNumber) && (mutation.tableNumber ?? 0) > 0
+          ? 'table'
+          : (snapshot.restaurant.fulfilmentModes[0] ?? 'table'));
+      if (!snapshot.restaurant.fulfilmentModes.includes(requestedMode)) {
+        throw new DomainError(
+          'CONFLICT',
+          `${FULFILMENT_LABELS[requestedMode]} is not enabled for this venue.`,
+          409,
+        );
+      }
+
+      let table: RestaurantTable | null = null;
+      let session: TableSession | null = null;
+      const customerName = (mutation.customerName ?? '').trim().slice(0, 80);
+      const customerPhone = (mutation.customerPhone ?? '').trim().slice(0, 24);
+      if (customerPhone && !/^[+0-9 ()-]+$/.test(customerPhone)) {
+        throw new DomainError('VALIDATION_ERROR', 'Enter a valid phone number or leave it blank.');
+      }
+
+      let pickupAt: string | null = null;
+      let isPreorder = false;
+      if (requestedMode === 'table') {
+        table =
+          snapshot.tables.find(
+            (entry) => entry.tableNumber === mutation.tableNumber && entry.active,
+          ) ?? null;
+        if (!table) throw new DomainError('NOT_FOUND', 'Table not found.', 404);
+      } else {
+        if (requestedMode === 'pickup' && !customerName) {
+          throw new DomainError('VALIDATION_ERROR', 'Enter a customer name for pickup or preorder.');
+        }
+        if (requestedMode === 'pickup' && mutation.pickupAt) {
+          const parsed = Date.parse(mutation.pickupAt);
+          if (!Number.isFinite(parsed)) {
+            throw new DomainError('VALIDATION_ERROR', 'Enter a valid pickup date and time.');
+          }
+          if (parsed < Date.now() - 5 * 60_000) {
+            throw new DomainError('VALIDATION_ERROR', 'Pickup time must be in the future.');
+          }
+          pickupAt = new Date(parsed).toISOString();
+          isPreorder = true;
+        }
+      }
+
       if (!Array.isArray(mutation.lines) || mutation.lines.length === 0) {
         throw new DomainError('VALIDATION_ERROR', 'Your cart is empty.');
       }
@@ -490,30 +659,45 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         snapshot.menuItems,
       );
 
-      let session = snapshot.sessions.find(
-        (entry) => entry.tableId === table.id && entry.status === 'open',
-      );
-      if (!session) {
-        session = {
-          id: makeId('session'),
-          restaurantId: snapshot.restaurant.id,
-          tableId: table.id,
-          openedAt: new Date().toISOString(),
-          closedAt: null,
-          status: 'open',
-          closedBy: null,
-        };
-        snapshot.sessions.push(session);
+      if (table) {
+        session =
+          snapshot.sessions.find(
+            (entry) => entry.tableId === table!.id && entry.status === 'open',
+          ) ?? null;
+        if (!session) {
+          session = {
+            id: makeId('session'),
+            restaurantId: snapshot.restaurant.id,
+            tableId: table.id,
+            openedAt: new Date().toISOString(),
+            closedAt: null,
+            status: 'open',
+            closedBy: null,
+          };
+          snapshot.sessions.push(session);
+        }
       }
 
       const now = new Date().toISOString();
+      const orderNumber = nextOrderNumber(snapshot.orders);
+      const pickupCode =
+        requestedMode === 'table'
+          ? ''
+          : `${requestedMode === 'pickup' ? 'PK' : 'CT'}-${orderNumber}`;
+
       const order: Order = {
         id: makeId('order'),
         restaurantId: snapshot.restaurant.id,
-        tableId: table.id,
-        sessionId: session.id,
+        tableId: table?.id ?? null,
+        sessionId: session?.id ?? null,
+        fulfilmentMode: requestedMode,
+        customerName: customerName || (requestedMode === 'counter' ? 'Counter guest' : ''),
+        customerPhone,
+        pickupAt,
+        isPreorder,
+        pickupCode,
         guestToken: mutation.guestToken?.trim().slice(0, 120) || '',
-        orderNumber: nextOrderNumber(snapshot.orders),
+        orderNumber,
         status: 'new',
         paymentStatus: 'unpaid',
         delayed: false,
@@ -559,12 +743,17 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       };
 
       snapshot.orders.unshift(order);
+      const sourceLabel = table
+        ? `Table ${table.label}`
+        : requestedMode === 'pickup'
+          ? `Pickup ${pickupCode}${isPreorder ? ' (preorder)' : ''}${customerName ? ` · ${customerName}` : ''}`
+          : `Counter ${pickupCode}${customerName ? ` · ${customerName}` : ''}`;
       emitNotification(snapshot, {
         event: 'order_new',
         title: `New order #${order.orderNumber}`,
-        body: `Table ${table.label} placed a new order with ${order.items.reduce((sum, item) => sum + item.quantity, 0)} items.`,
+        body: `${sourceLabel} placed a new order with ${order.items.reduce((sum, item) => sum + item.quantity, 0)} items.`,
         roles: ['owner', 'manager', 'kitchen'],
-        tableId: table.id,
+        tableId: table?.id ?? null,
         orderId: order.id,
         dedupeKey: `order-new:${order.id}`,
       });
@@ -583,11 +772,14 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       } else if (mutation.action === 'mark_ready') {
         order.status = 'ready';
         order.readyAt = now;
-        const table = snapshot.tables.find((entry) => entry.id === order.tableId);
+        const label = orderLocationLabel(snapshot, order);
         emitNotification(snapshot, {
           event: 'order_ready',
           title: `Order #${order.orderNumber} is ready`,
-          body: `Table ${table?.label ?? '—'} is ready for service.`,
+          body:
+            order.fulfilmentMode === 'pickup' || order.fulfilmentMode === 'counter'
+              ? `${label} is ready for pickup.`
+              : `${label} is ready for service.`,
           roles: ['owner', 'manager'],
           tableId: order.tableId,
           orderId: order.id,
@@ -666,7 +858,7 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       const request: AssistanceRequest = {
         id: makeId('assist'),
         restaurantId: snapshot.restaurant.id,
-        tableId: order.tableId,
+        tableId: order.tableId ?? '',
         orderId: order.id,
         requestType: 'other',
         status: 'pending',
@@ -751,7 +943,7 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         const request: AssistanceRequest = {
           id: makeId('assist'),
           restaurantId: snapshot.restaurant.id,
-          tableId: order.tableId,
+          tableId: order.tableId ?? '',
           orderId: order.id,
           requestType: 'other',
           status: 'pending',
@@ -835,11 +1027,11 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       if (!order) throw new DomainError('NOT_FOUND', 'Order not found.', 404);
       order.delayed = mutation.delayed;
       if (mutation.delayed) {
-        const table = snapshot.tables.find((entry) => entry.id === order.tableId);
+        const label = orderLocationLabel(snapshot, order);
         emitNotification(snapshot, {
           event: 'order_delay',
           title: `Order #${order.orderNumber} marked delayed`,
-          body: `Table ${table?.label ?? '—'} was manually flagged as delayed. The order status is unchanged.`,
+          body: `${label} was manually flagged as delayed. The order status is unchanged.`,
           roles: ['owner', 'manager', 'kitchen'],
           tableId: order.tableId,
           orderId: order.id,
@@ -970,6 +1162,33 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         orderId: order.id,
         dedupeKey: `feedback:${feedback.id}`,
       });
+      return nextVersion(snapshot);
+    }
+
+    case 'REPLY_FEEDBACK': {
+      requireAdmin(mutation.role);
+      const feedback = snapshot.feedback.find((entry) => entry.id === mutation.feedbackId);
+      if (!feedback) throw new DomainError('NOT_FOUND', 'Feedback not found.', 404);
+      if (typeof mutation.reply !== 'string') {
+        throw new DomainError('VALIDATION_ERROR', 'Reply must be text.');
+      }
+      const reply = mutation.reply.trim().slice(0, 1000);
+      feedback.reply = reply;
+      feedback.repliedAt = reply ? new Date().toISOString() : null;
+      feedback.repliedBy = reply ? mutation.role : null;
+      return nextVersion(snapshot);
+    }
+
+    case 'FLAG_FEEDBACK': {
+      requireAdmin(mutation.role);
+      const feedback = snapshot.feedback.find((entry) => entry.id === mutation.feedbackId);
+      if (!feedback) throw new DomainError('NOT_FOUND', 'Feedback not found.', 404);
+      if (typeof mutation.flagged !== 'boolean') {
+        throw new DomainError('VALIDATION_ERROR', 'Flag must be true or false.');
+      }
+      feedback.flagged = mutation.flagged;
+      feedback.flaggedAt = mutation.flagged ? new Date().toISOString() : null;
+      feedback.flaggedBy = mutation.flagged ? mutation.role : null;
       return nextVersion(snapshot);
     }
 
@@ -1211,28 +1430,134 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       if ((mutation.rewardId || requestedCode) && !reward) {
         throw new DomainError('NOT_FOUND', 'Reward code not found. Check the code and try again.', 404);
       }
+      if (reward && reward.restaurantId !== snapshot.restaurant.id) {
+        throw new DomainError('NOT_FOUND', 'Reward code not found. Check the code and try again.', 404);
+      }
+      if (activity && activity.restaurantId !== snapshot.restaurant.id) {
+        throw new DomainError('NOT_FOUND', 'Qualifying visit not found.', 404);
+      }
+
+      // Resolve optional menu item override BEFORE changing any reward status so failures stay atomic.
+      let matchedItem = mutation.menuItemId
+        ? snapshot.menuItems.find((entry) => entry.id === mutation.menuItemId)
+        : undefined;
+      if (mutation.menuItemId && !matchedItem) {
+        throw new DomainError('VALIDATION_ERROR', 'Selected complimentary menu item not found.', 400);
+      }
+
+      // Resolve optional open table session (explicit tableNumber override, or guest's currently open table session).
+      const findTargetSession = (guestToken: string, sourceSessionId?: string | null) => {
+        if (Number.isInteger(mutation.tableNumber) && (mutation.tableNumber ?? 0) > 0) {
+          const table = snapshot.tables.find((entry) => entry.tableNumber === mutation.tableNumber && entry.active);
+          if (!table) throw new DomainError('NOT_FOUND', 'Selected table not found.', 404);
+          return snapshot.sessions.find((entry) => entry.tableId === table.id && entry.status === 'open') ?? null;
+        }
+        if (sourceSessionId) {
+          const sameSession = snapshot.sessions.find((entry) => entry.id === sourceSessionId && entry.status === 'open');
+          if (sameSession) return sameSession;
+        }
+        if (guestToken) {
+          const activeOrder = snapshot.orders.find(
+            (entry) =>
+              entry.guestToken === guestToken &&
+              Boolean(entry.sessionId) &&
+              snapshot.sessions.some((s) => s.id === entry.sessionId && s.status === 'open'),
+          );
+          if (activeOrder?.sessionId) {
+            return snapshot.sessions.find((entry) => entry.id === activeOrder.sessionId && entry.status === 'open') ?? null;
+          }
+        }
+        return null;
+      };
 
       if (reward) {
-        if (reward.status === 'redeemed') {
+        if (reward.status === 'redeemed' || snapshot.orders.some((o) => o.loyaltyRewardId === reward.id)) {
           throw new DomainError('CONFLICT', 'This reward has already been redeemed.', 409);
         }
         const expired = reward.status === 'expired' || new Date(reward.expiresAt).getTime() <= Date.now();
         if (expired) {
           throw new DomainError('CONFLICT', 'This reward has expired.', 409);
         }
+
+        const source = snapshot.loyaltyActivity.find((entry) => entry.id === reward.sourceActivityId);
+        const targetSession = findTargetSession(reward.guestToken, source?.sessionId);
+        const customer = reward.customerId
+          ? snapshot.customers.find((entry) => entry.id === reward.customerId)
+          : reward.guestToken
+            ? snapshot.customers.find((entry) => entry.guestToken === reward.guestToken)
+            : null;
+        if (!matchedItem) {
+          const descNorm = reward.description.trim().toLowerCase();
+          matchedItem = snapshot.menuItems.find((entry) => entry.available && descNorm.includes(entry.name.toLowerCase()));
+        }
+
         const now = new Date().toISOString();
+        const orderNumber = nextOrderNumber(snapshot.orders);
+        const pickupCode = targetSession ? '' : `RW-${orderNumber}`;
+        const rewardTitle = matchedItem ? `${matchedItem.name} (Loyalty Reward)` : `Loyalty Reward — ${reward.description}`;
+        const complimentaryOrder: Order = {
+          id: makeId('order'),
+          restaurantId: snapshot.restaurant.id,
+          tableId: targetSession?.tableId ?? null,
+          sessionId: targetSession?.id ?? null,
+          fulfilmentMode: targetSession ? 'table' : 'counter',
+          customerName: customer?.name ?? (targetSession ? '' : 'Loyalty guest'),
+          pickupCode,
+          isComplimentary: true,
+          loyaltyRewardId: reward.id,
+          loyaltyRewardCode: reward.code,
+          guestToken: reward.guestToken,
+          orderNumber,
+          status: 'new',
+          paymentStatus: 'paid',
+          delayed: false,
+          estimatedMinutes: matchedItem?.preparationMinutes ?? 10,
+          subtotalPaise: 0,
+          taxPaise: 0,
+          serviceChargePaise: 0,
+          totalPaise: 0,
+          notes: `Complimentary loyalty reward (${reward.code})${mutation.note?.trim() ? ` · ${mutation.note.trim()}` : ''}`.slice(0, 300),
+          createdAt: now,
+          startedPreparingAt: null,
+          readyAt: null,
+          servedAt: null,
+          receivedAt: null,
+          servedResponse: null,
+          servedResponseAt: null,
+          closedAt: null,
+          cancelledAt: null,
+          cancelledBy: null,
+          items: [
+            {
+              id: makeId('orderitem'),
+              menuItemId: matchedItem?.id ?? 'loyalty_reward',
+              name: rewardTitle,
+              description: reward.description,
+              imageUrl: matchedItem?.imageUrl ?? '/menu/dessert.svg',
+              quantity: 1,
+              unitPricePaise: 0,
+              options: [],
+              notes: `Complimentary loyalty reward · Code ${reward.code}`,
+              lineTotalPaise: 0,
+            },
+          ],
+        };
+
         reward.status = 'redeemed';
         reward.redeemedAt = now;
         reward.redeemedBy = mutation.role === 'owner' || mutation.role === 'manager' ? mutation.role : null;
+        reward.redeemedOrderId = complimentaryOrder.id;
         reward.note = mutation.note?.slice(0, 160) ?? '';
-        const source = snapshot.loyaltyActivity.find((entry) => entry.id === reward.sourceActivityId);
+
+        snapshot.orders.unshift(complimentaryOrder);
+
         const redemption: LoyaltyActivity = {
           id: makeId('loyalty'),
           restaurantId: snapshot.restaurant.id,
           customerId: reward.customerId,
           guestToken: reward.guestToken,
-          sessionId: source?.sessionId ?? '',
-          orderId: source?.orderId ?? '',
+          sessionId: complimentaryOrder.sessionId ?? source?.sessionId ?? '',
+          orderId: complimentaryOrder.id,
           type: 'redemption',
           eventKey: `redemption:${reward.id}`,
           visitsAfter: source?.visitsAfter ?? loyaltyVisitCount(snapshot, {
@@ -1243,9 +1568,21 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
           note: mutation.note?.slice(0, 160) ?? '',
           redeemedActivityId: reward.sourceActivityId,
           rewardId: reward.id,
+          redeemedOrderId: complimentaryOrder.id,
           createdAt: now,
         };
         snapshot.loyaltyActivity.unshift(redemption);
+
+        emitNotification(snapshot, {
+          event: 'order_new',
+          title: `Loyalty ticket #${complimentaryOrder.orderNumber}`,
+          body: `${orderLocationLabel(snapshot, complimentaryOrder)} · Complimentary ${reward.description} (${reward.code})`,
+          priority: 'high',
+          roles: ['owner', 'manager', 'kitchen'],
+          tableId: complimentaryOrder.tableId,
+          orderId: complimentaryOrder.id,
+          dedupeKey: `loyalty-ticket:${reward.id}`,
+        });
         return nextVersion(snapshot);
       }
 
@@ -1267,22 +1604,85 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       );
       if (alreadyRedeemed) throw new DomainError('CONFLICT', 'This reward has already been redeemed.', 409);
 
+      const now = new Date().toISOString();
+      const targetSession = findTargetSession(activity.guestToken, activity.sessionId);
+      const orderNumber = nextOrderNumber(snapshot.orders);
+      const complimentaryOrder: Order = {
+        id: makeId('order'),
+        restaurantId: snapshot.restaurant.id,
+        tableId: targetSession?.tableId ?? null,
+        sessionId: targetSession?.id ?? null,
+        fulfilmentMode: targetSession ? 'table' : 'counter',
+        customerName: targetSession ? '' : 'Loyalty guest',
+        pickupCode: targetSession ? '' : `RW-${orderNumber}`,
+        isComplimentary: true,
+        loyaltyRewardId: null,
+        loyaltyRewardCode: null,
+        guestToken: activity.guestToken,
+        orderNumber,
+        status: 'new',
+        paymentStatus: 'paid',
+        delayed: false,
+        estimatedMinutes: matchedItem?.preparationMinutes ?? 10,
+        subtotalPaise: 0,
+        taxPaise: 0,
+        serviceChargePaise: 0,
+        totalPaise: 0,
+        notes: `Complimentary loyalty reward${mutation.note?.trim() ? ` · ${mutation.note.trim()}` : ''}`.slice(0, 300),
+        createdAt: now,
+        startedPreparingAt: null,
+        readyAt: null,
+        servedAt: null,
+        receivedAt: null,
+        servedResponse: null,
+        servedResponseAt: null,
+        closedAt: null,
+        cancelledAt: null,
+        cancelledBy: null,
+        items: [
+          {
+            id: makeId('orderitem'),
+            menuItemId: matchedItem?.id ?? 'loyalty_reward',
+            name: matchedItem ? `${matchedItem.name} (Loyalty Reward)` : `Loyalty Reward — ${settings.rewardDescription}`,
+            description: settings.rewardDescription,
+            imageUrl: matchedItem?.imageUrl ?? '/menu/dessert.svg',
+            quantity: 1,
+            unitPricePaise: 0,
+            options: [],
+            notes: 'Complimentary loyalty reward',
+            lineTotalPaise: 0,
+          },
+        ],
+      };
+      snapshot.orders.unshift(complimentaryOrder);
+
       const legacyRedemption: LoyaltyActivity = {
         id: makeId('loyalty'),
         restaurantId: snapshot.restaurant.id,
         customerId: activity.customerId,
         guestToken: activity.guestToken,
-        sessionId: activity.sessionId,
-        orderId: activity.orderId,
+        sessionId: complimentaryOrder.sessionId ?? activity.sessionId,
+        orderId: complimentaryOrder.id,
         type: 'redemption',
         eventKey: `redemption:${activity.id}`,
         visitsAfter: activity.visitsAfter,
         rewardDescription: settings.rewardDescription,
         note: mutation.note?.slice(0, 160) ?? '',
         redeemedActivityId: activity.id,
-        createdAt: new Date().toISOString(),
+        redeemedOrderId: complimentaryOrder.id,
+        createdAt: now,
       };
       snapshot.loyaltyActivity.unshift(legacyRedemption);
+      emitNotification(snapshot, {
+        event: 'order_new',
+        title: `Loyalty ticket #${complimentaryOrder.orderNumber}`,
+        body: `${orderLocationLabel(snapshot, complimentaryOrder)} · Complimentary ${settings.rewardDescription}`,
+        priority: 'high',
+        roles: ['owner', 'manager', 'kitchen'],
+        tableId: complimentaryOrder.tableId,
+        orderId: complimentaryOrder.id,
+        dedupeKey: `loyalty-ticket-legacy:${activity.id}`,
+      });
       return nextVersion(snapshot);
     }
 
@@ -1292,21 +1692,55 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       if (!settings.cashEnabled) {
         throw new DomainError('CONFLICT', 'Cash payment is not enabled for this restaurant.', 409);
       }
-      const session = snapshot.sessions.find((entry) => entry.id === mutation.sessionId);
-      if (!session || session.status !== 'open') {
-        throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
+
+      let targetSessionId: string | null = null;
+      let targetTableId: string | null = null;
+      let payable: Order[] = [];
+
+      if (mutation.sessionId) {
+        const session = snapshot.sessions.find((entry) => entry.id === mutation.sessionId);
+        if (!session || session.status !== 'open') {
+          throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
+        }
+        targetSessionId = session.id;
+        targetTableId = session.tableId;
+        const existing = snapshot.payments.find(
+          (payment) => payment.method === 'cash' && payment.status === 'pending' && payment.sessionId === session.id,
+        );
+        if (existing) return snapshot;
+        payable = payableSessionOrders(snapshot, session.id);
+      } else if (mutation.orderId) {
+        const order = snapshot.orders.find((entry) => entry.id === mutation.orderId);
+        if (!order) throw new DomainError('NOT_FOUND', 'Order not found.', 404);
+        targetSessionId = order.sessionId ?? null;
+        targetTableId = order.tableId ?? null;
+        if (targetSessionId) {
+          const session = snapshot.sessions.find((entry) => entry.id === targetSessionId && entry.status === 'open');
+          if (!session) throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
+          const existing = snapshot.payments.find(
+            (payment) => payment.method === 'cash' && payment.status === 'pending' && payment.sessionId === session.id,
+          );
+          if (existing) return snapshot;
+          payable = payableSessionOrders(snapshot, session.id);
+        } else {
+          const existing = snapshot.payments.find(
+            (payment) => payment.method === 'cash' && payment.status === 'pending' && payment.orderId === order.id,
+          );
+          if (existing) return snapshot;
+          payable = payableOrderForDirectBill(snapshot, order.id);
+        }
+      } else {
+        throw new DomainError('VALIDATION_ERROR', 'A table session or order is required.');
       }
-      // Idempotent: pressing "pay cash" twice never creates a second promise.
-      const existing = snapshot.payments.find(
-        (payment) => payment.method === 'cash' && payment.status === 'pending' && payment.sessionId === session.id,
-      );
-      if (existing) return snapshot;
-      const payable = payableSessionOrders(snapshot, session.id);
+
       if (payable.length === 0) {
         throw new DomainError('CONFLICT', 'This bill is settled or already has a payment in progress.', 409);
       }
       const now = new Date().toISOString();
       const amountPaise = payable.reduce((sum, order) => sum + order.totalPaise, 0);
+      if (amountPaise <= 0) {
+        throw new DomainError('CONFLICT', 'This complimentary order requires no payment.', 409);
+      }
       const payment: Payment = {
         id: makeId('payment'),
         restaurantId: snapshot.restaurant.id,
@@ -1318,21 +1752,21 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         transactionReference: `CASH-${Math.floor(100000 + Math.random() * 899999)}`,
         createdAt: now,
         confirmedAt: null,
-        sessionId: session.id,
+        sessionId: targetSessionId,
         receiptNumber: `TF-CASH-${Math.floor(100000 + Math.random() * 899999)}`,
         reconciliationState: 'not_required',
         cashConfirmedBy: null,
       };
       snapshot.payments.unshift(payment);
       for (const order of payable) order.paymentStatus = 'cash_pending';
-      const table = snapshot.tables.find((entry) => entry.id === session.tableId);
+      const label = orderLocationLabel(snapshot, payable[0]);
       emitNotification(snapshot, {
         event: 'payment_pending',
-        title: `Cash payment requested at ${table?.label ?? 'table'}`,
+        title: `Cash payment requested · ${label}`,
         body: `${formatINR(amountPaise)} is due in cash. Confirm receipt from the admin dashboard once collected.`,
         priority: 'high',
         roles: ['owner', 'manager'],
-        tableId: session.tableId,
+        tableId: targetTableId,
         orderId: payable[0].id,
         dedupeKey: `cash-request:${payment.id}`,
       });
@@ -1360,14 +1794,15 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         : snapshot.orders.filter((order) => order.id === payment.orderId && order.paymentStatus === 'cash_pending');
       for (const order of orders) order.paymentStatus = 'paid';
       for (const order of orders) recordVisitForPaidClosedOrder(snapshot, order);
-      const table = snapshot.tables.find((entry) => entry.id === orders[0]?.tableId);
+      const targetOrder = orders[0] ?? snapshot.orders.find((entry) => entry.id === payment.orderId);
+      const label = targetOrder ? orderLocationLabel(snapshot, targetOrder) : 'table';
       emitNotification(snapshot, {
         event: 'payment_success',
-        title: `Cash received at ${table?.label ?? 'table'}`,
+        title: `Cash received · ${label}`,
         body: `Receipt ${payment.receiptNumber} for ${formatINR(payment.amountPaise)} was confirmed by ${mutation.role}.`,
         roles: ['owner', 'manager'],
-        tableId: table?.id ?? null,
-        orderId: orders[0]?.id ?? payment.orderId,
+        tableId: targetOrder?.tableId ?? null,
+        orderId: targetOrder?.id ?? payment.orderId,
         dedupeKey: `cash-confirmed:${payment.id}`,
       });
       return nextVersion(snapshot);
@@ -1386,10 +1821,38 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         throw new DomainError('VALIDATION_ERROR', 'Tip must be a non-negative amount under ₹1,000.');
       }
       const tipPaise = snapshot.restaurant.settings.tippingEnabled ? mutation.tipPaise : 0;
-      const session = snapshot.sessions.find((entry) => entry.id === mutation.sessionId);
-      if (!session || session.status !== 'open') {
+
+      let resolvedSessionId: string | null = null;
+      let resolvedOrderId: string | null = null;
+      let resolvedTableId: string | null = null;
+      let payable: Order[] = [];
+
+      if (mutation.sessionId) {
+        const session = snapshot.sessions.find((entry) => entry.id === mutation.sessionId);
+        if (!session || session.status !== 'open') {
+          throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
+        }
+        resolvedSessionId = session.id;
+        resolvedTableId = session.tableId;
+        payable = payableSessionOrders(snapshot, session.id);
+      } else if (mutation.orderId) {
+        const order = snapshot.orders.find((entry) => entry.id === mutation.orderId);
+        if (!order) throw new DomainError('NOT_FOUND', 'Order not found.', 404);
+        if (order.sessionId) {
+          const session = snapshot.sessions.find((entry) => entry.id === order.sessionId && entry.status === 'open');
+          if (!session) throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
+          resolvedSessionId = session.id;
+          resolvedTableId = session.tableId;
+          payable = payableSessionOrders(snapshot, session.id);
+        } else {
+          resolvedOrderId = order.id;
+          resolvedTableId = order.tableId ?? null;
+          payable = payableOrderForDirectBill(snapshot, order.id);
+        }
+      } else {
         throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
       }
+
       if (!mutation.gatewayOrderId?.trim()) {
         throw new DomainError('VALIDATION_ERROR', 'A gateway order reference is required.');
       }
@@ -1399,7 +1862,6 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       if (snapshot.paymentIntents.some((intent) => intent.gatewayOrderId === mutation.gatewayOrderId && intent.status !== 'failed')) {
         throw new DomainError('CONFLICT', 'This payment request already exists.', 409);
       }
-      const payable = payableSessionOrders(snapshot, session.id);
       if (payable.length === 0) {
         throw new DomainError('CONFLICT', 'This bill is settled or already has a payment in progress.', 409);
       }
@@ -1414,7 +1876,8 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       const intent: PaymentIntent = {
         id: makeId('intent'),
         restaurantId: snapshot.restaurant.id,
-        sessionId: session.id,
+        sessionId: resolvedSessionId,
+        orderId: resolvedOrderId,
         orderIds: payable.map((order) => order.id),
         amountPaise,
         tipPaise,
@@ -1432,13 +1895,13 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       };
       snapshot.paymentIntents.unshift(intent);
       for (const order of payable) order.paymentStatus = 'pending';
-      const table = snapshot.tables.find((entry) => entry.id === session.tableId);
+      const label = orderLocationLabel(snapshot, payable[0]);
       emitNotification(snapshot, {
         event: 'payment_pending',
-        title: `Payment started at ${table?.label ?? 'table'}`,
+        title: `Payment started · ${label}`,
         body: `A sandbox payment for ${formatINR(intent.amountPaise)} is awaiting verification.`,
         roles: ['owner', 'manager'],
-        tableId: session.tableId,
+        tableId: resolvedTableId,
         orderId: payable[0].id,
         dedupeKey: `payment-pending:${intent.id}`,
       });
@@ -1455,7 +1918,7 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
           receivedPaise: mutation.amountPaise,
         });
       }
-      if (intent.status === 'succeeded' || intent.status === 'cancelled') {
+      if (intent.status === 'succeeded' || intent.status === 'cancelled' || intent.status === 'refunded') {
         intent.processedEventIds.push(mutation.eventId);
         return nextVersion(snapshot);
       }
@@ -1473,7 +1936,7 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
       if (orders.length === 0) {
         throw new DomainError('CONFLICT', 'The orders for this payment no longer exist.', 409);
       }
-      const table = snapshot.tables.find((entry) => entry.id === orders[0]?.tableId);
+      const label = orderLocationLabel(snapshot, orders[0]);
 
       if (mutation.status === 'succeeded') {
         intent.confirmedAt = nowIso;
@@ -1499,10 +1962,10 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         snapshot.payments.unshift(payment);
         emitNotification(snapshot, {
           event: 'payment_success',
-          title: `Payment verified at ${table?.label ?? 'table'}`,
+          title: `Payment verified · ${label}`,
           body: `Receipt ${intent.receiptNumber} for ${formatINR(intent.amountPaise)}.`,
           roles: ['owner', 'manager'],
-          tableId: table?.id ?? null,
+          tableId: orders[0].tableId ?? null,
           orderId: orders[0].id,
           dedupeKey: `payment-success:${intent.id}`,
         });
@@ -1528,10 +1991,10 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         snapshot.payments.unshift(payment);
         emitNotification(snapshot, {
           event: 'payment_failure',
-          title: `Payment failed at ${table?.label ?? 'table'}`,
+          title: `Payment failed · ${label}`,
           body: `${intent.failureReason} The guest can retry.`,
           roles: ['owner', 'manager'],
-          tableId: table?.id ?? null,
+          tableId: orders[0].tableId ?? null,
           orderId: orders[0].id,
           dedupeKey: `payment-failed:${mutation.eventId}`,
         });
@@ -1539,10 +2002,10 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         for (const order of orders) order.paymentStatus = 'pending';
         emitNotification(snapshot, {
           event: 'payment_pending',
-          title: `Payment still pending at ${table?.label ?? 'table'}`,
+          title: `Payment still pending · ${label}`,
           body: `Gateway has not confirmed the charge yet. Do not serve as paid.`,
           roles: ['owner', 'manager'],
-          tableId: table?.id ?? null,
+          tableId: orders[0].tableId ?? null,
           orderId: orders[0].id,
           dedupeKey: `payment-pending:${mutation.eventId}`,
         });
@@ -1566,6 +2029,60 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
           order.paymentStatus = 'unpaid';
         }
       }
+      return nextVersion(snapshot);
+    }
+
+    case 'REFUND_PAYMENT': {
+      requireAdmin(mutation.role);
+      const intent = snapshot.paymentIntents.find((entry) => entry.id === mutation.intentId);
+      if (!intent) throw new DomainError('NOT_FOUND', 'Payment request not found.', 404);
+      if (intent.status !== 'succeeded' && intent.status !== 'refunded') {
+        throw new DomainError('CONFLICT', 'Only a settled payment can be refunded.', 409);
+      }
+      const amountPaise = Math.round(Number(mutation.amountPaise));
+      const alreadyRefunded = intent.refundedPaise ?? 0;
+      const remaining = intent.amountPaise - alreadyRefunded;
+      if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
+        throw new DomainError('VALIDATION_ERROR', 'Refund amount must be a positive integer in paise.');
+      }
+      if (amountPaise > remaining) {
+        throw new DomainError('VALIDATION_ERROR', 'Refund exceeds the remaining settled amount.', 400, {
+          remainingPaise: remaining,
+        });
+      }
+      const nowIso = new Date().toISOString();
+      const refund = {
+        id: makeId('refund'),
+        amountPaise,
+        reason: (mutation.reason ?? '').slice(0, 200),
+        gatewayRefundId: (mutation.gatewayRefundId ?? '').slice(0, 120),
+        createdAt: nowIso,
+        createdBy: mutation.role as StaffRole,
+      };
+      intent.refunds = [...(intent.refunds ?? []), refund];
+      intent.refundedPaise = alreadyRefunded + amountPaise;
+      intent.updatedAt = nowIso;
+      const fullyRefunded = intent.refundedPaise >= intent.amountPaise;
+      if (fullyRefunded) {
+        intent.status = 'refunded';
+        intent.confirmedAt = intent.confirmedAt ?? nowIso;
+      }
+      for (const order of snapshot.orders) {
+        if (!intent.orderIds.includes(order.id)) continue;
+        order.paymentStatus = fullyRefunded ? 'refunded' : 'paid';
+      }
+      for (const payment of snapshot.payments) {
+        if (payment.intentId !== intent.id) continue;
+        payment.refundedPaise = (payment.refundedPaise ?? 0) + amountPaise;
+        if (fullyRefunded) payment.status = 'refunded';
+      }
+      emitNotification(snapshot, {
+        event: 'payment_success',
+        title: fullyRefunded ? 'Payment refunded in full' : 'Partial refund recorded',
+        body: `${formatINR(amountPaise)} refunded against receipt ${intent.receiptNumber}.`,
+        roles: ['owner', 'manager'],
+        dedupeKey: `refund:${refund.id}`,
+      });
       return nextVersion(snapshot);
     }
 

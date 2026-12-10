@@ -1,4 +1,5 @@
 import type { BrandTheme } from '../domain/types';
+import { themeForPreset } from '../theme/presets';
 
 export interface Rgb {
   r: number;
@@ -6,18 +7,12 @@ export interface Rgb {
   b: number;
 }
 
-export const DEFAULT_THEME: BrandTheme = {
-  primary: '#153C35',
-  primaryDark: '#102F2A',
-  accent: '#D6E8DD',
-  surface: '#F6F3EC',
-  ink: '#252825',
-  source: 'default',
-};
+export const DEFAULT_THEME: BrandTheme = themeForPreset('neutral');
 
 /**
- * Update 2 uses a single fixed palette for every café. Light/dark appearance is
- * a user preference handled by CSS variables, not by changing brand colours.
+ * Kept as a named export for older call sites. New code should use
+ * `themeForPreset(restaurant.themePreset)` so the stored palette always matches
+ * the selected brand preset.
  */
 export const FIXED_THEME: BrandTheme = { ...DEFAULT_THEME, source: 'default' };
 

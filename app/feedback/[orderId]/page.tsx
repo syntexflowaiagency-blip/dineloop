@@ -6,21 +6,39 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Check, ExternalLink, Star } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, StatusBadge } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, PageSkeleton, StatusBadge } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+
+const RATING_LABELS: Record<number, string> = {
+  1: 'Needs improvement',
+  2: 'Below expectations',
+  3: 'Good experience',
+  4: 'Great experience',
+  5: 'Outstanding',
+};
 
 function FeedbackContent() {
   const params = useParams<{ orderId: string }>();
   const search = useSearchParams();
   const { snapshot, mutate } = useTableFlow();
+  const { pushToast } = useToast();
   const [rating, setRating] = useState(0);
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!snapshot) return <main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading feedback…</main>;
+  if (!snapshot) {
+    return (
+      <main className="min-h-screen bg-surface">
+        <DemoBanner compact />
+        <PageSkeleton cards={1} />
+      </main>
+    );
+  }
 
   const order = snapshot.orders.find((entry) => entry.id === params.orderId);
   if (!order) {
@@ -36,10 +54,22 @@ function FeedbackContent() {
   const existing = snapshot.feedback.find((entry) => entry.orderId === order.id);
 
   async function submit() {
+    if (rating < 1 || rating > 5) {
+      setError('Select a rating from 1 to 5 stars before submitting.');
+      return;
+    }
+    setBusy(true);
     setError(null);
     const result = await mutate({ type: 'CREATE_FEEDBACK', role: 'customer', orderId: order!.id, rating, message: message.trim() });
-    if (result.ok) setSubmitted(true);
-    else setError(result.error ?? 'Could not submit feedback.');
+    setBusy(false);
+    if (result.ok) {
+      setSubmitted(true);
+      pushToast({ tone: 'success', title: 'Thank you for your feedback' });
+    } else {
+      const msg = result.error ?? 'Could not submit feedback.';
+      setError(msg);
+      pushToast({ tone: 'error', title: 'Could not submit feedback', description: msg });
+    }
   }
 
   return (
@@ -69,12 +99,18 @@ function FeedbackContent() {
                 <div className="tf-label">Your rating</div>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map((value) => (
-                    <button key={value} onClick={() => setRating(value)} aria-label={`${value} star${value > 1 ? 's' : ''}`} className="rounded-xl p-1">
-                      <Star size={34} className={cn('transition-colors', value <= rating ? 'fill-amber text-amber' : 'text-line')} />
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => { setRating(value); setError(null); }}
+                      aria-label={`${value} star${value > 1 ? 's' : ''}`}
+                      className="rounded-xl p-1.5 transition-transform hover:scale-110"
+                    >
+                      <Star size={34} className={cn('transition-colors', value <= rating ? 'fill-amber text-amber' : 'text-line hover:text-amber/60')} />
                     </button>
                   ))}
                 </div>
-                {rating > 0 && <p className="mt-2 text-sm text-muted">{rating} out of 5</p>}
+                {rating > 0 && <p className="mt-2 text-sm font-semibold text-ink">{rating} out of 5 · <span className="font-normal text-muted">{RATING_LABELS[rating]}</span></p>}
               </div>
 
               <div className="mt-6">
@@ -99,7 +135,9 @@ function FeedbackContent() {
               <p className="mt-4 text-xs text-muted">Feedback is shared with the restaurant team. Public reviews are optional and only shown after you choose.</p>
 
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <Button onClick={() => void submit()} disabled={rating === 0}>Submit feedback</Button>
+                <Button onClick={() => void submit()} disabled={busy || rating === 0}>
+                  {busy ? 'Submitting…' : 'Submit feedback'}
+                </Button>
                 <Button asChild variant="ghost"><Link href={`/orders/${order.id}?table=${tableQuery}`}>Skip</Link></Button>
               </div>
 
@@ -116,7 +154,7 @@ function FeedbackContent() {
 
 export default function FeedbackPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading feedback…</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-surface"><PageSkeleton cards={1} /></main>}>
       <FeedbackContent />
     </Suspense>
   );

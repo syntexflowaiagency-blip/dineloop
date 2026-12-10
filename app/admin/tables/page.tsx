@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Copy, Download, Pencil, Plus, Printer, QrCode, ReceiptText, Trash2 } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, Money, SectionHeading } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, Money, PageSkeleton, SectionHeading } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -15,12 +16,14 @@ import { cn, makeId } from '@/lib/utils';
 
 export default function AdminTablesPage() {
   const { snapshot, mutate, role } = useTableFlow();
+  const { pushToast } = useToast();
   const [editing, setEditing] = useState<RestaurantTable | null>(null);
   const [qrTable, setQrTable] = useState<RestaurantTable | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<RestaurantTable | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toolkitOpen, setToolkitOpen] = useState(false);
-  const [toolkit, setToolkit] = useState<Array<{ tableId: string; tableNumber: number; label: string; active: boolean; url: string; dataUrl: string }>>([]);
+  const [toolkit, setToolkit] = useState<Array<{ tableId: string; tableNumber: number; label: string; active: boolean; url: string; dataUrl: string; svgUrl?: string }>>([]);
+  const [toolkitWarning, setToolkitWarning] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -30,7 +33,15 @@ export default function AdminTablesPage() {
     let cancelled = false;
     void fetch('/api/tables/qr', { cache: 'no-store' })
       .then((res) => res.json())
-      .then((data) => { if (!cancelled) setToolkit(data.items ?? []); })
+      .then((data) => {
+        if (cancelled) return;
+        setToolkit(data.items ?? []);
+        setToolkitWarning(
+          data.localhost
+            ? 'These links point at localhost and will not open on a guest phone. Set PUBLIC_APP_URL (or NEXT_PUBLIC_APP_URL) to the deployed domain or LAN address, then reload this toolkit.'
+            : null,
+        );
+      })
       .catch(() => { if (!cancelled) setToolkit([]); });
     return () => { cancelled = true; };
   }, [toolkitOpen]);
@@ -40,7 +51,7 @@ export default function AdminTablesPage() {
     [snapshot],
   );
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading tables…</div>;
+  if (!snapshot) return <PageSkeleton cards={4} />;
 
   function newTable() {
     setModalError(null);
@@ -64,8 +75,12 @@ export default function AdminTablesPage() {
     setBusyId(table.id);
     const result = await mutate({ type: 'UPSERT_TABLE', role, table });
     setBusyId(null);
-    if (result.ok) setEditing(null);
-    else setModalError(result.error ?? 'Could not save table.');
+    if (result.ok) {
+      setEditing(null);
+      pushToast({ tone: 'success', title: `Saved table ${table.label}` });
+    } else {
+      setModalError(result.error ?? 'Could not save table.');
+    }
   }
 
   async function remove(table: RestaurantTable) {
@@ -74,7 +89,8 @@ export default function AdminTablesPage() {
     const result = await mutate({ type: 'DELETE_TABLE', role, tableId: table.id });
     setBusyId(null);
     setConfirmDelete(null);
-    if (!result.ok) setPageError(result.error ?? 'Could not delete table.');
+    if (result.ok) pushToast({ tone: 'info', title: `Removed table ${table.label}` });
+    else setPageError(result.error ?? 'Could not delete table.');
   }
 
   async function closeSession(table: RestaurantTable) {
@@ -84,7 +100,8 @@ export default function AdminTablesPage() {
     setBusyId(table.id);
     const result = await mutate({ type: 'CLOSE_SESSION', role, sessionId: session.id });
     setBusyId(null);
-    if (!result.ok) setPageError(result.error ?? 'Could not close session.');
+    if (result.ok) pushToast({ tone: 'success', title: `Closed session for ${table.label}` });
+    else setPageError(result.error ?? 'Could not close session.');
   }
 
   return (
@@ -263,6 +280,11 @@ export default function AdminTablesPage() {
           </div>
 
           <div className="tf-print-sheet mt-4">
+            {toolkitWarning && (
+              <p className="no-print mb-3 rounded-xl border border-terracotta/30 bg-terracotta/10 px-3 py-2 text-xs font-semibold text-terracotta">
+                {toolkitWarning}
+              </p>
+            )}
             <div className="mb-4 hidden print:block">
               <h2 className="text-lg font-bold text-black">{snapshot.restaurant.name} — Table QR Codes</h2>
               <p className="text-xs text-neutral-600">Scan to view menu, order and pay at your table.</p>
@@ -317,6 +339,11 @@ export default function AdminTablesPage() {
               <Button asChild className="mt-4 w-full">
                 <Link href={`/api/tables/${qrTable.id}/qr?download=1`} download={`table-${qrTable.label}.png`}>
                   <Download size={16} /> Download PNG
+                </Link>
+              </Button>
+              <Button asChild variant="secondary" className="mt-2 w-full">
+                <Link href={`/api/tables/${qrTable.id}/qr?format=svg&download=1`} download={`table-${qrTable.label}.svg`}>
+                  <Download size={16} /> Download SVG
                 </Link>
               </Button>
             </div>

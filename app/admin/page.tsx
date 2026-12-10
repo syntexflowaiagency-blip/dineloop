@@ -6,10 +6,11 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  ArrowUpRight, Banknote, BellOff, BellRing, CheckCircle2, ChefHat, Clock3, LayoutGrid, PauseCircle, PlayCircle, ReceiptText, Sparkles, Star, Users,
+  ArrowUpRight, Banknote, BellOff, BellRing, CheckCircle2, ChefHat, Clock3, LayoutGrid, PauseCircle, PlayCircle, ReceiptText, Sparkles, Users,
 } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, Money, StatusBadge } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, Money, PageSkeleton, StatusBadge } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { deriveTableStatus, isActiveOrder, ORDER_LABELS, PAYMENT_LABELS } from '@/lib/domain/rules';
@@ -36,6 +37,7 @@ const requestTypeLabel: Record<RequestType, string> = {
 
 export default function AdminOverviewPage() {
   const { snapshot, role, mutate } = useTableFlow();
+  const { pushToast } = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
@@ -138,18 +140,34 @@ export default function AdminOverviewPage() {
   }, [snapshot]);
 
   if (!snapshot || !metrics) {
-    return <main className="p-8 text-sm text-muted">Loading overview…</main>;
+    return <PageSkeleton cards={4} />;
   }
 
   const activeOrders = [...snapshot.orders].filter(isActiveOrder).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const tableLabel = (id: string) => snapshot.tables.find((entry) => entry.id === id)?.label ?? '—';
+  const tableLabel = (id: string | null) => (id ? snapshot.tables.find((entry) => entry.id === id)?.label ?? '—' : '—');
+  const orderWhere = (order: Order) => {
+    if (order.tableId) return `Table ${tableLabel(order.tableId)}`;
+    if (order.fulfilmentMode === 'pickup') return `Pickup ${order.pickupCode || `#${order.orderNumber}`}`;
+    return `Counter ${order.pickupCode || `#${order.orderNumber}`}`;
+  };
+  const orderBadgeCode = (order: Order) => {
+    if (order.tableId) return tableLabel(order.tableId);
+    if (order.isComplimentary) return 'RW';
+    return order.fulfilmentMode === 'pickup' ? 'PK' : 'CT';
+  };
   const orderingPaused = Boolean(snapshot.restaurant.settings.operations.orderingPaused);
 
   async function moveOrder(order: Order, action: 'mark_served' | 'close') {
     setBusyId(order.id);
     setActionError(null);
     const result = await mutate({ type: 'TRANSITION_ORDER', role, orderId: order.id, action });
-    if (!result.ok) setActionError(result.error ?? 'Could not update order.');
+    if (result.ok) {
+      pushToast({ tone: 'success', title: `Order #${order.orderNumber} ${action === 'mark_served' ? 'marked served' : 'closed'}` });
+    } else {
+      const msg = result.error ?? 'Could not update order.';
+      setActionError(msg);
+      pushToast({ tone: 'error', title: 'Update failed', description: msg });
+    }
     setBusyId(null);
   }
 
@@ -157,7 +175,13 @@ export default function AdminOverviewPage() {
     setBusyId(request.id);
     setActionError(null);
     const result = await mutate({ type: 'TRANSITION_ASSISTANCE', role, requestId: request.id, action });
-    if (!result.ok) setActionError(result.error ?? 'Could not update request.');
+    if (result.ok) {
+      pushToast({ tone: 'success', title: action === 'acknowledge' ? 'Request acknowledged' : 'Request resolved' });
+    } else {
+      const msg = result.error ?? 'Could not update request.';
+      setActionError(msg);
+      pushToast({ tone: 'error', title: 'Update failed', description: msg });
+    }
     setBusyId(null);
   }
 
@@ -165,7 +189,13 @@ export default function AdminOverviewPage() {
     setBusyId(paymentId);
     setActionError(null);
     const result = await mutate({ type: 'CONFIRM_CASH_PAYMENT', role, paymentId });
-    if (!result.ok) setActionError(result.error ?? 'Could not confirm cash payment.');
+    if (result.ok) {
+      pushToast({ tone: 'success', title: 'Cash payment confirmed', description: 'Bill is marked paid and loyalty stamps awarded.' });
+    } else {
+      const msg = result.error ?? 'Could not confirm cash payment.';
+      setActionError(msg);
+      pushToast({ tone: 'error', title: 'Cash confirmation failed', description: msg });
+    }
     setBusyId(null);
   }
 
@@ -173,6 +203,7 @@ export default function AdminOverviewPage() {
     setBusyId('pause');
     setActionError(null);
     const current = snapshot!.restaurant.settings;
+    const nextPaused = !current.operations.orderingPaused;
     const result = await mutate({
       type: 'UPDATE_SETTINGS',
       role,
@@ -180,11 +211,17 @@ export default function AdminOverviewPage() {
         ...current,
         operations: {
           ...current.operations,
-          orderingPaused: !current.operations.orderingPaused,
+          orderingPaused: nextPaused,
         },
       },
     });
-    if (!result.ok) setActionError(result.error ?? 'Could not update ordering status.');
+    if (result.ok) {
+      pushToast({ tone: 'info', title: nextPaused ? 'Customer ordering paused' : 'Customer ordering resumed' });
+    } else {
+      const msg = result.error ?? 'Could not update ordering status.';
+      setActionError(msg);
+      pushToast({ tone: 'error', title: 'Update failed', description: msg });
+    }
     setBusyId(null);
   }
 
@@ -379,8 +416,10 @@ export default function AdminOverviewPage() {
                   <article key={order.id} className="rounded-xl border border-amber/50 bg-amber/5 p-3.5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-ink">Order #{order.orderNumber} · Table {tableLabel(order.tableId)}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-ink">Order #{order.orderNumber} · {orderWhere(order)}</span>
+                          {order.isComplimentary && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold uppercase text-forestText">Loyalty</span>}
+                          {order.isPreorder && <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold uppercase text-forestText">Preorder</span>}
                           <StatusBadge status={order.status} />
                         </div>
                         <div className="mt-1 text-xs text-muted">
@@ -388,7 +427,7 @@ export default function AdminOverviewPage() {
                         </div>
                       </div>
                       <Button size="sm" onClick={() => void moveOrder(order, 'mark_served')} disabled={busyId === order.id}>
-                        <CheckCircle2 size={14} /> {busyId === order.id ? 'Updating…' : 'Mark served'}
+                        <CheckCircle2 size={14} /> {busyId === order.id ? 'Updating…' : order.fulfilmentMode === 'counter' || order.fulfilmentMode === 'pickup' ? 'Mark picked up' : 'Mark served'}
                       </Button>
                     </div>
                   </article>
@@ -397,7 +436,8 @@ export default function AdminOverviewPage() {
                   <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface/40 p-3.5">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-ink">Order #{order.orderNumber} · Table {tableLabel(order.tableId)}</span>
+                        <span className="text-sm font-semibold text-ink">Order #{order.orderNumber} · {orderWhere(order)}</span>
+                        {order.isComplimentary && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold uppercase text-forestText">Loyalty</span>}
                         <StatusBadge status={order.status} />
                         <StatusBadge status={order.paymentStatus} kind="payment" />
                       </div>
@@ -479,13 +519,15 @@ export default function AdminOverviewPage() {
                     className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition-colors hover:border-forest/30 hover:bg-accent/20"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface text-sm font-bold text-forestText">{tableLabel(order.tableId)}</div>
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface text-xs font-bold text-forestText">{orderBadgeCode(order)}</div>
                       <div>
                         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
                           <span>Order #{order.orderNumber}</span>
+                          {order.isComplimentary && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold uppercase text-forestText">Loyalty</span>}
+                          {order.isPreorder && <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold uppercase text-forestText">Preorder</span>}
                           {order.delayed && <span className="rounded-full bg-amber/25 px-2 py-0.5 text-[10px] font-bold uppercase text-[#7a551c]">Delayed</span>}
                         </div>
-                        <div className="text-xs text-muted">{order.items.reduce((sum, item) => sum + item.quantity, 0)} items · {formatTime(order.createdAt)}</div>
+                        <div className="text-xs text-muted">{orderWhere(order)} · {order.items.reduce((sum, item) => sum + item.quantity, 0)} items · {formatTime(order.createdAt)}</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">

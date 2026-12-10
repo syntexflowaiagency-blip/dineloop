@@ -3,10 +3,11 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Bell, Clock3, Gift, PauseCircle, Plus, Search, ShoppingBag, Sparkles, Utensils, Wifi } from 'lucide-react';
+import { Bell, Clock3, Gift, PauseCircle, Plus, Search, ShoppingBag, Sparkles, Utensils, Wifi, X } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useCart } from '@/components/providers/cart-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { AssistancePanel } from '@/components/customer/assistance-panel';
 import { ItemModal } from '@/components/customer/item-modal';
 import { LoyaltyCard } from '@/components/customer/loyalty-card';
@@ -14,11 +15,11 @@ import { ServedNotification } from '@/components/customer/served-notification';
 import { ReadyNotification } from '@/components/customer/ready-notification';
 import { SpecialsStrip } from '@/components/customer/specials-strip';
 import { WifiPanel } from '@/components/customer/wifi-panel';
-import { EmptyState, Money } from '@/components/shared/ui-bits';
+import { EmptyState, Money, PageSkeleton } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { useGuestToken } from '@/lib/guest';
-import { priceCartLine } from '@/lib/domain/rules';
-import type { CartLine, MenuItem, RequestType } from '@/lib/domain/types';
+import { FULFILMENT_LABELS, priceCartLine } from '@/lib/domain/rules';
+import type { CartLine, FulfilmentMode, MenuItem, RequestType } from '@/lib/domain/types';
 import { cn, formatINR } from '@/lib/utils';
 
 function MenuContent() {
@@ -26,6 +27,7 @@ function MenuContent() {
   const router = useRouter();
   const { snapshot, tableNumber, setTableNumber, mutate } = useTableFlow();
   const { lines, addLine } = useCart();
+  const { pushToast } = useToast();
   const guestToken = useGuestToken();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
@@ -94,35 +96,50 @@ function MenuContent() {
   }, [lines, snapshot]);
 
   if (!snapshot) {
-    return <main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading menu…</main>;
+    return (
+      <main className="min-h-screen bg-surface">
+        <DemoBanner compact />
+        <PageSkeleton cards={4} />
+      </main>
+    );
   }
 
   const activeTables = snapshot.tables.filter((entry) => entry.active).sort((a, b) => a.tableNumber - b.tableNumber);
+  const enabledModes = snapshot.restaurant.fulfilmentModes;
+  const rawModeParam = params.get('mode') as FulfilmentMode | null;
+  const activeMode: FulfilmentMode =
+    rawModeParam && enabledModes.includes(rawModeParam)
+      ? rawModeParam
+      : rawTableParam && enabledModes.includes('table')
+        ? 'table'
+        : enabledModes[0] ?? 'table';
   const table = activeTables.find((entry) => entry.tableNumber === tableNumber);
-  // A table is only trusted when it came from the URL (?table=), i.e. a scanned
-  // QR code. Without that parameter the table picker is always shown instead of
-  // silently ordering to a remembered table.
-  const needsTableSelection = !table || !rawTableParam;
+  // A table is only required and trusted when in `table` fulfilment mode.
+  const needsTableSelection = activeMode === 'table' && (!table || !rawTableParam);
   const orderingPaused = Boolean(snapshot.restaurant.settings.operations.orderingPaused);
   const pauseMessage =
     snapshot.restaurant.settings.operations.orderingPausedMessage?.trim() ||
     'New orders are temporarily paused by the restaurant. Please ask staff or check back shortly.';
-  const cartHref = `/cart?table=${table?.tableNumber ?? tableNumber}`;
-  const latestOrder = table
-    ? [...snapshot.orders]
-        .filter((order) => order.tableId === table.id && order.status !== 'cancelled')
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-    : null;
-  const readyOrder = table
-    ? [...snapshot.orders]
-        .filter((order) => order.tableId === table.id && order.status === 'ready')
-        .sort((a, b) => (b.readyAt ?? b.createdAt).localeCompare(a.readyAt ?? a.createdAt))[0]
-    : null;
-  const servedOrder = table
-    ? [...snapshot.orders]
-        .filter((order) => order.tableId === table.id && order.status === 'served')
-        .sort((a, b) => (b.servedAt ?? b.createdAt).localeCompare(a.servedAt ?? a.createdAt))[0]
-    : null;
+  const modeQuery =
+    activeMode === 'table'
+      ? `table=${table?.tableNumber ?? tableNumber}&mode=table`
+      : `mode=${activeMode}`;
+  const cartHref = `/cart?${modeQuery}`;
+  const scopedOrders = snapshot.orders.filter((order) => {
+    if (order.status === 'cancelled') return false;
+    if (activeMode === 'table' && table) return order.tableId === table.id;
+    return order.tableId === null;
+  });
+  const latestOrder =
+    [...scopedOrders].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  const readyOrder =
+    [...scopedOrders]
+      .filter((order) => order.status === 'ready')
+      .sort((a, b) => (b.readyAt ?? b.createdAt).localeCompare(a.readyAt ?? a.createdAt))[0] ?? null;
+  const servedOrder =
+    [...scopedOrders]
+      .filter((order) => order.status === 'served')
+      .sort((a, b) => (b.servedAt ?? b.createdAt).localeCompare(a.servedAt ?? a.createdAt))[0] ?? null;
 
   async function requestAssistance(type: RequestType, note: string) {
     if (!table) {
@@ -144,8 +161,14 @@ function MenuContent() {
       note,
     });
     setBusy(false);
-    if (result.ok) setAssistanceSent(true);
-    else setAssistanceError(result.error ?? 'Could not send request.');
+    if (result.ok) {
+      setAssistanceSent(true);
+      pushToast({ tone: 'success', title: 'Assistance request sent', description: 'Our floor team has been alerted.' });
+    } else {
+      const msg = result.error ?? 'Could not send request.';
+      setAssistanceError(msg);
+      pushToast({ tone: 'error', title: 'Request failed', description: msg });
+    }
   }
 
   function renderCard(item: MenuItem, compact = false) {
@@ -229,16 +252,45 @@ function MenuContent() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setTablePickerOpen((value) => !value)}
-                className={cn(
-                  'rounded-full border px-3 py-2 text-xs font-semibold transition-colors',
-                  table ? 'border-line bg-surface text-forestText hover:border-forest/40' : 'border-terracotta/40 bg-terracotta/10 text-terracotta',
-                )}
-              >
-                {table ? `Table ${table.label} · Change` : 'Select table'}
-              </button>
+              {enabledModes.length > 1 && (
+                <div className="flex rounded-full border border-line bg-surface p-0.5 text-xs font-semibold">
+                  {enabledModes.map((modeOption) => (
+                    <button
+                      key={modeOption}
+                      type="button"
+                      onClick={() => {
+                        const nextUrl =
+                          modeOption === 'table'
+                            ? `/menu/${snapshot.restaurant.slug}?table=${table?.tableNumber ?? tableNumber}&mode=table`
+                            : `/menu/${snapshot.restaurant.slug}?mode=${modeOption}`;
+                        router.replace(nextUrl, { scroll: false });
+                      }}
+                      className={cn(
+                        'rounded-full px-2.5 py-1 transition-colors',
+                        activeMode === modeOption ? 'bg-forest text-white' : 'text-muted hover:text-ink',
+                      )}
+                    >
+                      {modeOption === 'table' ? 'Table' : modeOption === 'counter' ? 'Counter' : 'Pickup'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {activeMode === 'table' ? (
+                <button
+                  type="button"
+                  onClick={() => setTablePickerOpen((value) => !value)}
+                  className={cn(
+                    'rounded-full border px-3 py-2 text-xs font-semibold transition-colors',
+                    table ? 'border-line bg-surface text-forestText hover:border-forest/40' : 'border-terracotta/40 bg-terracotta/10 text-terracotta',
+                  )}
+                >
+                  {table ? `Table ${table.label} · Change` : 'Select table'}
+                </button>
+              ) : (
+                <span className="rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold text-forestText">
+                  {FULFILMENT_LABELS[activeMode]}
+                </span>
+              )}
               {snapshot.restaurant.settings.wifi.enabled && (
                 <a
                   href="#wifi"
@@ -257,12 +309,14 @@ function MenuContent() {
               )}
               {latestOrder && (
                 <Button asChild variant="secondary" size="sm">
-                  <Link href={`/orders/${latestOrder.id}?table=${table?.tableNumber ?? tableNumber}`}>Track order</Link>
+                  <Link href={`/orders/${latestOrder.id}?${modeQuery}`}>Track order</Link>
                 </Button>
               )}
-              <Button variant="secondary" size="icon" aria-label="Request assistance" onClick={() => setAssistanceOpen(true)}>
-                <Bell size={17} />
-              </Button>
+              {activeMode === 'table' && (
+                <Button variant="secondary" size="icon" aria-label="Request assistance" onClick={() => setAssistanceOpen(true)}>
+                  <Bell size={17} />
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -326,14 +380,24 @@ function MenuContent() {
         )}
 
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={17} />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" size={17} />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search menu..."
-            className="tf-input h-12 pl-10"
+            placeholder="Search dishes, ingredients, drinks..."
+            className="tf-input h-12 pl-10 pr-10"
             aria-label="Search menu"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted hover:bg-surface hover:text-ink"
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
 
         <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
@@ -439,7 +503,22 @@ function MenuContent() {
         </Link>
       </div>
 
-      <ItemModal item={selected} groups={snapshot.groups} open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)} onAdd={(line: CartLine) => addLine(line)} />
+      <ItemModal
+        item={selected}
+        groups={snapshot.groups}
+        open={Boolean(selected)}
+        onOpenChange={(open) => !open && setSelected(null)}
+        onAdd={(line: CartLine) => {
+          addLine(line);
+          if (selected) {
+            pushToast({
+              tone: 'success',
+              title: `Added ${line.quantity} × ${selected.name}`,
+              description: 'In your cart and ready to order.',
+            });
+          }
+        }}
+      />
       <AssistancePanel open={assistanceOpen} onOpenChange={setAssistanceOpen} onSubmit={requestAssistance} busy={busy} />
     </main>
   );
@@ -447,7 +526,7 @@ function MenuContent() {
 
 export default function MenuPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading menu…</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-surface"><PageSkeleton cards={4} /></main>}>
       <MenuContent />
     </Suspense>
   );

@@ -82,10 +82,12 @@ async function mutate(payload, headers = {}) {
   const role = payload?.role;
   if (role && role !== 'customer') {
     const cookie = await login(role);
-    const { role: _role, ...rest } = payload;
+    const rest = { ...payload };
+    delete rest.role;
     return api('POST', '/api/mutations', rest, cookie);
   }
-  const { role: _guestRole, ...rest } = payload ?? {};
+  const rest = { ...(payload ?? {}) };
+  delete rest.role;
   const guestToken = headers['x-guest-token'] ?? payload?.guestToken;
   return api(
     'POST',
@@ -702,7 +704,8 @@ test('café setup rejects customer edits and saves manager profile details', asy
   assert.equal(saved.data.restaurant.slug, 'cafe-test');
   assert.equal(saved.data.restaurant.address, '1 Test Lane, Bengaluru');
   assert.equal(saved.data.restaurant.setupCompleted, true);
-  assert.equal(saved.data.restaurant.theme.primary, '#153C35');
+  assert.equal(saved.data.restaurant.theme.primary, '#1F2937');
+  assert.equal(saved.data.restaurant.themePreset, 'neutral');
 
   const badSlug = await mutate({
     type: 'UPDATE_RESTAURANT_PROFILE', role: 'manager', profile: { ...profile, slug: 'Not A Slug' },
@@ -710,17 +713,28 @@ test('café setup rejects customer edits and saves manager profile details', asy
   assert.equal(badSlug.status, 400);
 });
 
-test('branding mutation stores a logo but keeps the single fixed palette', async () => {
+test('branding mutation stores a logo and applies a validated brand preset', async () => {
   const theme = {
     primary: '#8C3A2B', primaryDark: '#6E2E22', accent: '#F0D9C8',
     surface: '#FDF8F4', ink: '#2A1D19', source: 'logo',
   };
   const logoUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/wFjYQAAAABJRU5ErkJggg==';
-  const saved = await mutate({ type: 'UPDATE_BRANDING', role: 'manager', logoUrl, theme });
+  const saved = await mutate({ type: 'UPDATE_BRANDING', role: 'manager', logoUrl, theme, themePreset: 'cafe' });
   assert.equal(saved.status, 200, JSON.stringify(saved.data));
   assert.equal(saved.data.restaurant.logoUrl, logoUrl);
-  assert.equal(saved.data.restaurant.theme.primary, '#153C35');
+  assert.equal(saved.data.restaurant.themePreset, 'cafe');
+  assert.equal(saved.data.restaurant.theme.primary, '#7C2D12');
   assert.equal(saved.data.restaurant.theme.source, 'default');
+
+  const logoOnly = await mutate({ type: 'UPDATE_BRANDING', role: 'manager', logoUrl: '', theme });
+  assert.equal(logoOnly.status, 200, JSON.stringify(logoOnly.data));
+  assert.equal(logoOnly.data.restaurant.themePreset, 'cafe');
+
+  const invalidPreset = await mutate({
+    type: 'UPDATE_BRANDING', role: 'manager', logoUrl, theme, themePreset: 'neon',
+  });
+  assert.equal(invalidPreset.status, 400);
+  assert.equal(invalidPreset.data.error.code, 'VALIDATION_ERROR');
 
   const unsafe = await mutate({
     type: 'UPDATE_BRANDING', role: 'manager', logoUrl: 'data:image/svg+xml;base64,abc', theme,
@@ -1762,4 +1776,644 @@ test('the demo login shortcut refuses to authenticate outside local demo mode', 
   assert.equal(response.status, 303);
   assert.match(response.headers.get('location') ?? '', /\/login/);
   assert.equal(response.headers.get('set-cookie'), null);
+});
+
+test('simultaneous multi-table ordering across 16 tables avoids duplicates and cross-table leakage', async () => {
+  await resetState();
+  const tableNumbers = Array.from({ length: 16 }, (_, index) => index + 1);
+  const start = performance.now();
+  const results = await Promise.all(
+    tableNumbers.map((tableNumber) =>
+      mutate({
+        type: 'PLACE_ORDER',
+        role: 'customer',
+        tableNumber,
+        guestToken: `conc_guest_t${tableNumber}`,
+        notes: `Concurrent table ${tableNumber}`,
+        lines: [{
+          key: `conc-${tableNumber}`,
+          menuItemId: tableNumber % 2 === 0 ? 'item_cake' : 'item_brownie',
+          quantity: 1,
+          options: [],
+          notes: `Table ${tableNumber} note`,
+        }],
+      }),
+    ),
+  );
+  const elapsedMs = Math.round(performance.now() - start);
+  console.log(`⏱ 16 simultaneous PLACE_ORDER calls completed in ${elapsedMs} ms`);
+
+  for (const res of results) {
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+  }
+
+  const full = await state();
+  const concurrentOrders = full.orders.filter((order) => order.guestToken?.startsWith('conc_guest_t'));
+  assert.equal(concurrentOrders.length, 16);
+  assert.equal(new Set(concurrentOrders.map((o) => o.id)).size, 16);
+  assert.equal(new Set(concurrentOrders.map((o) => o.orderNumber)).size, 16);
+  assert.equal(new Set(concurrentOrders.map((o) => o.tableId)).size, 16);
+  assert.equal(new Set(concurrentOrders.map((o) => o.sessionId)).size, 16);
+
+  // Verify scoped isolation and simultaneous Kitchen transitions on 5 tables
+  const firstFive = concurrentOrders.slice(0, 5);
+  const prepResults = await Promise.all(
+    firstFive.map((order) =>
+      mutate({ type: 'TRANSITION_ORDER', role: 'kitchen', orderId: order.id, action: 'start_preparation' }),
+    ),
+  );
+  for (const res of prepResults) assert.equal(res.status, 200);
+
+  const readyResults = await Promise.all(
+    firstFive.slice(0, 3).map((order) =>
+      mutate({ type: 'TRANSITION_ORDER', role: 'kitchen', orderId: order.id, action: 'mark_ready' }),
+    ),
+  );
+  for (const res of readyResults) assert.equal(res.status, 200);
+
+  const afterKitchen = await state();
+  for (const order of firstFive.slice(0, 3)) {
+    assert.equal(afterKitchen.orders.find((o) => o.id === order.id)?.status, 'ready');
+  }
+  for (const order of firstFive.slice(3, 5)) {
+    assert.equal(afterKitchen.orders.find((o) => o.id === order.id)?.status, 'preparing');
+  }
+
+  // Verify customer scoped reads never leak sibling table orders
+  const scopedT5 = await guestState('?table=5');
+  assert.ok(scopedT5.orders.some((o) => o.notes === 'Concurrent table 5'));
+  assert.ok(!scopedT5.orders.some((o) => o.notes === 'Concurrent table 6'));
+  await resetState();
+});
+
+test('multi-order table session aggregates bill cleanly and awards one stamp per paid session', async () => {
+  await resetState();
+  const token = 'guest_multi_session_t6';
+  const order1 = await placeTestOrder(6, token);
+  await advanceToServed(order1.id);
+  const recv = await mutate(
+    { type: 'CONFIRM_ORDER_RECEIVED', role: 'customer', orderId: order1.id },
+    { 'x-guest-token': token },
+  );
+  assert.equal(recv.status, 200);
+
+  // Place second order on the exact same open session
+  const order2 = await placeTestOrder(6, token);
+  assert.equal(order2.sessionId, order1.sessionId);
+
+  const billRes = await api('GET', `/api/sessions/${order1.sessionId}/bill`);
+  assert.equal(billRes.status, 200);
+  assert.equal(billRes.data.orders.length, 2);
+  assert.equal(billRes.data.amountPaise, order1.totalPaise + order2.totalPaise);
+
+  // Single online payment settles both orders in the session
+  const intent = await api('POST', '/api/payments/intent', { sessionId: order1.sessionId, tipPaise: 0 });
+  assert.equal(intent.status, 200);
+  assert.equal(intent.data.amountPaise, order1.totalPaise + order2.totalPaise);
+  const sim = await api('POST', '/api/payments/simulate', { intentId: intent.data.intentId, outcome: 'success' });
+  assert.equal(sim.status, 200);
+
+  // Close both orders and verify loyalty yields exactly 1 visit stamp for the session
+  await advanceToServed(order2.id);
+  await mutate({ type: 'CONFIRM_ORDER_RECEIVED', role: 'customer', orderId: order2.id }, { 'x-guest-token': token });
+  await mutate({ type: 'TRANSITION_ORDER', role: 'manager', orderId: order1.id, action: 'close' });
+  await mutate({ type: 'TRANSITION_ORDER', role: 'manager', orderId: order2.id, action: 'close' });
+
+  const afterClose = await state();
+  const sessionVisits = afterClose.loyaltyActivity.filter(
+    (entry) => entry.type === 'visit' && entry.sessionId === order1.sessionId,
+  );
+  assert.equal(sessionVisits.length, 1);
+  await resetState();
+});
+
+test('A & B: loyalty redemption creates an atomic complimentary Kitchen ticket and rejects concurrent duplicates', async () => {
+  await resetState();
+  await updateSettings({ loyalty: { eligibleVisits: 2, rewardDescription: 'Chocolate Brownie' } });
+  const guestToken = 'guest_loyalty_kitchen_01';
+
+  // Earn a reward after 2 paid & closed visits
+  const v1 = await placeTestOrder(8, guestToken);
+  await advanceToClosed(v1.id, guestToken);
+  await mutate({ type: 'CLOSE_SESSION', role: 'manager', sessionId: v1.sessionId });
+  const v2 = await placeTestOrder(8, guestToken);
+  await advanceToClosed(v2.id, guestToken);
+
+  const before = await state();
+  const reward = before.loyaltyRewards.find((entry) => entry.guestToken === guestToken && entry.status === 'active');
+  assert.ok(reward, 'reward should be issued at 2 visits');
+
+  // An invalid menuItemId override must fail atomically without marking the reward redeemed or creating a Kitchen ticket
+  const failedAttempt = await mutate({
+    type: 'REDEEM_LOYALTY_REWARD',
+    role: 'manager',
+    code: reward.code,
+    menuItemId: 'item_nonexistent_999',
+  });
+  assert.equal(failedAttempt.status, 400);
+  const afterFailure = await state();
+  assert.equal(afterFailure.loyaltyRewards.find((r) => r.id === reward.id).status, 'active');
+  assert.ok(!afterFailure.orders.some((o) => o.loyaltyRewardId === reward.id));
+
+  // Unauthorized guest or kitchen cannot redeem rewards
+  const guestBlocked = await mutate({ type: 'REDEEM_LOYALTY_REWARD', role: 'customer', code: reward.code });
+  assert.equal(guestBlocked.status, 401);
+  const kitchenBlocked = await mutateAs('kitchen', { type: 'REDEEM_LOYALTY_REWARD', code: reward.code });
+  assert.equal(kitchenBlocked.status, 403);
+
+  // Fire 5 concurrent Admin redemptions on the exact same reward code
+  const concurrent = await Promise.all(
+    Array.from({ length: 5 }, (_, idx) =>
+      mutate({ type: 'REDEEM_LOYALTY_REWARD', role: 'manager', code: reward.code, note: `Attempt ${idx}` }),
+    ),
+  );
+  const succeeded = concurrent.filter((res) => res.status === 200);
+  const conflicts = concurrent.filter((res) => res.status === 409);
+  assert.equal(succeeded.length, 1, 'exactly one concurrent redemption must succeed');
+  assert.equal(conflicts.length, 4, 'remaining concurrent redemptions must fail with 409');
+
+  const after = await state();
+  const redeemedReward = after.loyaltyRewards.find((r) => r.id === reward.id);
+  assert.equal(redeemedReward.status, 'redeemed');
+  assert.ok(redeemedReward.redeemedOrderId, 'reward must reference complimentary order');
+
+  const tickets = after.orders.filter((o) => o.loyaltyRewardId === reward.id);
+  assert.equal(tickets.length, 1, 'exactly one complimentary Kitchen ticket created');
+  const ticket = tickets[0];
+  assert.equal(ticket.status, 'new');
+  assert.equal(ticket.paymentStatus, 'paid');
+  assert.equal(ticket.isComplimentary, true);
+  assert.equal(ticket.totalPaise, 0);
+  assert.equal(ticket.subtotalPaise, 0);
+  assert.equal(ticket.loyaltyRewardCode, reward.code);
+  assert.equal(ticket.sessionId, v2.sessionId);
+
+  // Session bill must never charge for the complimentary ticket
+  const billRes = await api('GET', `/api/sessions/${v2.sessionId}/bill`);
+  assert.equal(billRes.status, 200);
+  assert.equal(billRes.data.amountPaise, 0);
+
+  // Kitchen prepares & marks ready, staff closes complimentary ticket, and NO extra visit stamp is granted
+  const prep = await mutate({ type: 'TRANSITION_ORDER', role: 'kitchen', orderId: ticket.id, action: 'start_preparation' });
+  assert.equal(prep.status, 200);
+  const ready = await mutate({ type: 'TRANSITION_ORDER', role: 'kitchen', orderId: ticket.id, action: 'mark_ready' });
+  assert.equal(ready.status, 200);
+  await mutate({ type: 'TRANSITION_ORDER', role: 'manager', orderId: ticket.id, action: 'mark_served' });
+  await mutate({ type: 'TRANSITION_ORDER', role: 'manager', orderId: ticket.id, action: 'close' });
+
+  const afterClose = await state();
+  assert.equal(
+    afterClose.loyaltyActivity.filter((e) => e.type === 'visit' && e.guestToken === guestToken).length,
+    2,
+    'closing a complimentary loyalty ticket must not earn a free bonus stamp',
+  );
+  await resetState();
+});
+
+test('C & D: café counter and pickup lifecycles operate without a table number and settle independently', async () => {
+  await resetState();
+  const biz = await mutate({
+    type: 'UPDATE_BUSINESS_PROFILE',
+    role: 'manager',
+    businessType: 'cafe',
+    fulfilmentModes: ['counter', 'pickup', 'table'],
+  });
+  assert.equal(biz.status, 200);
+
+  const counterToken = 'guest_cafe_counter_01';
+  const counterRes = await mutate({
+    type: 'PLACE_ORDER',
+    role: 'customer',
+    fulfilmentMode: 'counter',
+    customerName: 'Asha Counter',
+    guestToken: counterToken,
+    notes: 'Oat milk',
+    lines: [{
+      key: 'cafe-counter-1',
+      menuItemId: 'item_cold_coffee',
+      quantity: 1,
+      options: [{ groupId: 'grp_size', optionId: 'opt_large' }],
+      notes: 'Less ice',
+    }],
+  });
+  assert.equal(counterRes.status, 200, JSON.stringify(counterRes.data));
+  const counterOrder = counterRes.data.orders[0];
+  assert.equal(counterOrder.fulfilmentMode, 'counter');
+  assert.equal(counterOrder.tableId, null);
+  assert.equal(counterOrder.sessionId, null);
+  assert.match(counterOrder.pickupCode, /^CT-\d+$/);
+
+  // Disabled mode must still reject
+  const onlyCounter = await mutate({
+    type: 'UPDATE_BUSINESS_PROFILE',
+    role: 'manager',
+    businessType: 'cafe',
+    fulfilmentModes: ['counter'],
+  });
+  assert.equal(onlyCounter.status, 200);
+  const blockedPickup = await mutate({
+    type: 'PLACE_ORDER',
+    role: 'customer',
+    fulfilmentMode: 'pickup',
+    customerName: 'Blocked',
+    lines: [{ key: 'b1', menuItemId: 'item_brownie', quantity: 1, options: [], notes: '' }],
+  });
+  assert.equal(blockedPickup.status, 409);
+
+  // Re-enable pickup for pickup lifecycle + payment test
+  await mutate({
+    type: 'UPDATE_BUSINESS_PROFILE',
+    role: 'manager',
+    businessType: 'cafe',
+    fulfilmentModes: ['counter', 'pickup'],
+  });
+
+  // Counter order settles via Cash at reception without a sessionId
+  const cashReq = await mutate(
+    { type: 'REQUEST_CASH_PAYMENT', role: 'customer', orderId: counterOrder.id },
+    { 'x-guest-token': counterToken },
+  );
+  assert.equal(cashReq.status, 200, JSON.stringify(cashReq.data));
+  const pendingCash = (await state()).payments.find((p) => p.orderId === counterOrder.id && p.method === 'cash');
+  assert.ok(pendingCash);
+  const cashConf = await mutate({ type: 'CONFIRM_CASH_PAYMENT', role: 'manager', paymentId: pendingCash.id });
+  assert.equal(cashConf.status, 200);
+
+  // Advance counter order through Kitchen -> Ready -> Served -> Received -> Closed
+  await mutate({ type: 'TRANSITION_ORDER', role: 'kitchen', orderId: counterOrder.id, action: 'start_preparation' });
+  await mutate({ type: 'TRANSITION_ORDER', role: 'kitchen', orderId: counterOrder.id, action: 'mark_ready' });
+  await mutate({ type: 'CONFIRM_ORDER_SERVED', role: 'customer', orderId: counterOrder.id }, { 'x-guest-token': counterToken });
+  await mutate({ type: 'CONFIRM_ORDER_RECEIVED', role: 'customer', orderId: counterOrder.id }, { 'x-guest-token': counterToken });
+  const closedCounter = await mutate({ type: 'TRANSITION_ORDER', role: 'manager', orderId: counterOrder.id, action: 'close' });
+  assert.equal(closedCounter.status, 200);
+
+  const afterCounter = await state();
+  assert.equal(afterCounter.orders.find((o) => o.id === counterOrder.id).status, 'closed');
+  assert.equal(afterCounter.orders.find((o) => o.id === counterOrder.id).paymentStatus, 'paid');
+  assert.equal(
+    afterCounter.loyaltyActivity.filter((e) => e.type === 'visit' && e.guestToken === counterToken).length,
+    1,
+    'paid & closed standalone counter order awards 1 visit stamp',
+  );
+  await resetState();
+});
+
+test('E, F, G & H: bakery preorder, multiple independent pickups, payment association and guest/tenant isolation', async () => {
+  await resetState();
+  const biz = await mutate({
+    type: 'UPDATE_BUSINESS_PROFILE',
+    role: 'manager',
+    businessType: 'bakery',
+    fulfilmentModes: ['pickup', 'counter'],
+  });
+  assert.equal(biz.status, 200);
+
+  // Reject past pickup dates & missing pickup name
+  const pastTime = new Date(Date.now() - 60 * 60_000).toISOString();
+  const badPast = await mutate({
+    type: 'PLACE_ORDER',
+    role: 'customer',
+    fulfilmentMode: 'pickup',
+    customerName: 'Rohan',
+    pickupAt: pastTime,
+    lines: [{ key: 'bk-past', menuItemId: 'item_cake', quantity: 1, options: [], notes: '' }],
+  });
+  assert.equal(badPast.status, 400);
+
+  const futureTime = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+  const tokenA = 'guest_bakery_pickup_A';
+  const tokenB = 'guest_bakery_pickup_B';
+
+  const resA = await mutate({
+    type: 'PLACE_ORDER',
+    role: 'customer',
+    fulfilmentMode: 'pickup',
+    customerName: 'Meera Bakery',
+    customerPhone: '+91 9811112222',
+    pickupAt: futureTime,
+    guestToken: tokenA,
+    notes: 'Birthday message on cake',
+    lines: [{ key: 'bk-a', menuItemId: 'item_cake', quantity: 1, options: [], notes: 'No egg' }],
+  });
+  assert.equal(resA.status, 200, JSON.stringify(resA.data));
+  const orderA = resA.data.orders[0];
+  assert.equal(orderA.isPreorder, true);
+  assert.equal(orderA.tableId, null);
+  assert.equal(orderA.sessionId, null);
+  assert.match(orderA.pickupCode, /^PK-\d+$/);
+
+  const resB = await mutate({
+    type: 'PLACE_ORDER',
+    role: 'customer',
+    fulfilmentMode: 'pickup',
+    customerName: 'Kabir Pickup',
+    guestToken: tokenB,
+    lines: [{ key: 'bk-b', menuItemId: 'item_brownie', quantity: 2, options: [], notes: '' }],
+  });
+  assert.equal(resB.status, 200, JSON.stringify(resB.data));
+  const orderB = resB.data.orders[0];
+  assert.notEqual(orderA.id, orderB.id);
+  assert.notEqual(orderA.pickupCode, orderB.pickupCode);
+
+  // Guest isolation: customerPhone must never appear in guest snapshot, and tokenB must not read/pay orderA
+  const guestViewA = await scopedState('', tokenA);
+  assert.ok(guestViewA.orders.some((o) => o.id === orderA.id));
+  assert.ok(!guestViewA.orders.some((o) => o.id === orderB.id));
+  assert.equal(guestViewA.orders.find((o) => o.id === orderA.id).customerPhone, undefined);
+
+  const intruderBill = await api('GET', `/api/orders/${orderA.id}/bill`, undefined, { 'x-guest-token': tokenB });
+  assert.equal(intruderBill.status, 404);
+  const intruderIntent = await api('POST', '/api/payments/intent', { orderId: orderA.id, tipPaise: 0 }, { 'x-guest-token': tokenB });
+  assert.equal(intruderIntent.status, 404);
+
+  // Order A bill and online payment settlement leave Order B unpaid
+  const billA = await api('GET', `/api/orders/${orderA.id}/bill`, undefined, { 'x-guest-token': tokenA });
+  assert.equal(billA.status, 200);
+  assert.equal(billA.data.amountPaise, orderA.totalPaise);
+
+  const intentA = await api('POST', '/api/payments/intent', { orderId: orderA.id, tipPaise: 0 }, { 'x-guest-token': tokenA });
+  assert.equal(intentA.status, 200);
+  const simA = await api('POST', '/api/payments/simulate', { intentId: intentA.data.intentId, outcome: 'success' }, { 'x-guest-token': tokenA });
+  assert.equal(simA.status, 200);
+
+  const mid = await state();
+  assert.equal(mid.orders.find((o) => o.id === orderA.id).paymentStatus, 'paid');
+  assert.equal(mid.orders.find((o) => o.id === orderB.id).paymentStatus, 'unpaid');
+
+  // Verify closed table sessions never leak historical orders or LF-XXXXXX rewards to a later bare `?table=N` visitor
+  const tableToken = 'guest_closed_privacy_t11';
+  await mutate({
+    type: 'UPDATE_BUSINESS_PROFILE',
+    role: 'manager',
+    businessType: 'restaurant',
+    fulfilmentModes: ['table'],
+  });
+  await updateSettings({ loyalty: { eligibleVisits: 2 } });
+  const t1 = await placeTestOrder(11, tableToken);
+  await advanceToClosed(t1.id, tableToken);
+  await mutate({ type: 'CLOSE_SESSION', role: 'manager', sessionId: t1.sessionId });
+  const t2 = await placeTestOrder(11, tableToken);
+  await advanceToClosed(t2.id, tableToken);
+  await mutate({ type: 'CLOSE_SESSION', role: 'manager', sessionId: t2.sessionId });
+
+  const bareNextDiner = await guestState('?table=11');
+  assert.equal(bareNextDiner.loyaltyRewards.length, 0, 'bare QR scan after session close must not leak previous diner reward codes');
+  assert.ok(!bareNextDiner.orders.some((o) => o.id === t1.id || o.id === t2.id));
+  await resetState();
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5 — recommendation pairings and telemetry
+// ---------------------------------------------------------------------------
+
+test('admin pairings are replaced atomically, deduplicated and validated', async () => {
+  await resetState();
+  const response = await mutateAs('manager', {
+    type: 'UPDATE_PAIRINGS',
+    pairings: [
+      { menuItemId: 'item_margherita', recommendedMenuItemId: 'item_garlic_bread', weight: 77, source: 'manual' },
+      // A duplicate pair must not create a second row.
+      { menuItemId: 'item_margherita', recommendedMenuItemId: 'item_garlic_bread', weight: 55, source: 'category' },
+      { menuItemId: 'item_penne', recommendedMenuItemId: 'item_brownie', weight: 5, source: 'cooccurrence' },
+    ],
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.data));
+  assert.equal(response.data.pairings.length, 2);
+  const pair = response.data.pairings.find((entry) => entry.menuItemId === 'item_margherita');
+  assert.ok(pair.id.startsWith('pair'));
+  assert.equal(pair.restaurantId, response.data.restaurant.id);
+  assert.equal(pair.weight, 77);
+  assert.equal(pair.source, 'manual');
+
+  const current = await state();
+  assert.equal(current.pairings.length, 2, 'pairings persist in the shared snapshot');
+  assert.equal(current.pairings.filter((entry) => entry.menuItemId === 'item_margherita').length, 1);
+
+  // Replacing with an empty list removes every pairing.
+  const cleared = await mutateAs('manager', { type: 'UPDATE_PAIRINGS', pairings: [] });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.data.pairings.length, 0);
+  await resetState();
+});
+
+test('pairing validation rejects unknown items, self-pairs, bad sources and bad weights', async () => {
+  await resetState();
+  const cases = [
+    {
+      label: 'unknown recommended item',
+      pairings: [{ menuItemId: 'item_margherita', recommendedMenuItemId: 'item_does_not_exist', weight: 50, source: 'manual' }],
+    },
+    {
+      label: 'unknown source item',
+      pairings: [{ menuItemId: 'item_does_not_exist', recommendedMenuItemId: 'item_garlic_bread', weight: 50, source: 'manual' }],
+    },
+    {
+      label: 'self pair',
+      pairings: [{ menuItemId: 'item_margherita', recommendedMenuItemId: 'item_margherita', weight: 50, source: 'manual' }],
+    },
+    {
+      label: 'unknown source',
+      pairings: [{ menuItemId: 'item_margherita', recommendedMenuItemId: 'item_garlic_bread', weight: 50, source: 'affinity' }],
+    },
+    {
+      label: 'zero weight',
+      pairings: [{ menuItemId: 'item_margherita', recommendedMenuItemId: 'item_garlic_bread', weight: 0, source: 'manual' }],
+    },
+    {
+      label: 'over-limit weight',
+      pairings: [{ menuItemId: 'item_margherita', recommendedMenuItemId: 'item_garlic_bread', weight: 101, source: 'manual' }],
+    },
+  ];
+  for (const entry of cases) {
+    const response = await mutateAs('manager', { type: 'UPDATE_PAIRINGS', pairings: entry.pairings });
+    assert.equal(response.status, 400, `${entry.label}: ${JSON.stringify(response.data)}`);
+    assert.equal(response.data.error.code, 'VALIDATION_ERROR', entry.label);
+  }
+  const current = await state();
+  assert.ok(current.pairings.length > 0, 'rejected writes must not clear the seeded pairings');
+  await resetState();
+});
+
+test('guests and kitchen staff cannot edit recommendation pairings', async () => {
+  await resetState();
+  const asGuest = await mutate({
+    type: 'UPDATE_PAIRINGS',
+    role: 'customer',
+    pairings: [],
+  });
+  assert.equal(asGuest.status, 401, 'an anonymous guest has no staff session');
+  assert.equal(asGuest.data.error.code, 'UNAUTHENTICATED');
+  const asKitchen = await mutate({ type: 'UPDATE_PAIRINGS', role: 'kitchen', pairings: [] });
+  assert.equal(asKitchen.status, 403, 'kitchen is signed in but not an admin role');
+  assert.equal(asKitchen.data.error.code, 'FORBIDDEN');
+  assert.ok((await state()).pairings.length > 0);
+  await resetState();
+});
+
+test('recommendation telemetry records known items and ignores unknown or stale ids', async () => {
+  await resetState();
+  const recorded = await mutate({
+    type: 'RECORD_RECOMMENDATION_EVENTS',
+    role: 'customer',
+    event: 'impression',
+    menuItemIds: ['item_margherita', 'item_missing', 'item_margherita'],
+    contextMenuItemIds: ['item_penne', 'item_missing'],
+  });
+  assert.equal(recorded.status, 200, JSON.stringify(recorded.data));
+
+  let current = await state();
+  assert.equal(current.recommendationEvents.length, 1, 'one event per distinct known item');
+  assert.equal(current.recommendationEvents[0].menuItemId, 'item_margherita');
+  assert.equal(current.recommendationEvents[0].event, 'impression');
+  assert.deepEqual(current.recommendationEvents[0].contextMenuItemIds, ['item_penne']);
+  assert.equal(current.recommendationEvents[0].restaurantId, current.restaurant.id);
+
+  const accepted = await mutate({
+    type: 'RECORD_RECOMMENDATION_EVENTS',
+    role: 'customer',
+    event: 'accept',
+    menuItemIds: ['item_garlic_bread'],
+    contextMenuItemIds: ['item_margherita'],
+  });
+  assert.equal(accepted.status, 200);
+  current = await state();
+  assert.equal(current.recommendationEvents.length, 2);
+  assert.equal(current.recommendationEvents[0].event, 'accept');
+
+  const guestView = await guestState();
+  assert.deepEqual(guestView.recommendationEvents, [], 'guest snapshots never expose telemetry history');
+
+  const invalid = await mutate({
+    type: 'RECORD_RECOMMENDATION_EVENTS',
+    role: 'customer',
+    event: 'click',
+    menuItemIds: ['item_margherita'],
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.data.error.code, 'VALIDATION_ERROR');
+  await resetState();
+});
+
+// ---------------------------------------------------------------------------
+// Phase 7 — reconciliation and refunds (ledger-only; no gateway calls)
+// ---------------------------------------------------------------------------
+
+async function settleTestOrder(tableNumber) {
+  const order = await placeTestOrder(tableNumber);
+  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const simulated = await api('POST', '/api/payments/simulate', {
+    intentId: created.data.intentId,
+    outcome: 'success',
+  });
+  assert.equal(simulated.status, 200, JSON.stringify(simulated.data));
+  return { order, intentId: created.data.intentId, amountPaise: created.data.amountPaise };
+}
+
+test('reconciliation report matches a settled sandbox intent and is staff-only', async () => {
+  await resetState();
+  const settled = await settleTestOrder(8);
+
+  const manager = await login('manager');
+  const report = await api('GET', '/api/admin/reconciliation', undefined, manager);
+  assert.equal(report.status, 200, JSON.stringify(report.data));
+  assert.ok(Array.isArray(report.data.rows));
+  const row = report.data.rows.find((entry) => entry.intentId === settled.intentId);
+  assert.ok(row, 'settled intent must appear in the report');
+  assert.equal(row.state, 'settled');
+  assert.equal(row.expectedPaise, settled.amountPaise);
+  assert.equal(row.settledPaise, settled.amountPaise);
+  assert.equal(row.refundedPaise, 0);
+  assert.ok(report.data.totals.intents >= 1);
+  assert.ok(report.data.totals.settledPaise >= settled.amountPaise);
+
+  const kitchen = await login('kitchen');
+  const denied = await api('GET', '/api/admin/reconciliation', undefined, kitchen);
+  assert.equal(denied.status, 403);
+
+  const anonymous = await api('GET', '/api/admin/reconciliation');
+  assert.equal(anonymous.status, 401);
+  await resetState();
+});
+
+test('refunds are bounded, ledger-authoritative and reflected in reconciliation', async () => {
+  await resetState();
+  const settled = await settleTestOrder(9);
+
+  const manager = await login('manager');
+  const partial = await api('POST', '/api/payments/refund', {
+    intentId: settled.intentId,
+    amountPaise: 100,
+    reason: 'Partial goodwill refund',
+  }, manager);
+  assert.equal(partial.status, 200, JSON.stringify(partial.data));
+  assert.equal(partial.data.gatewayRefund, 'not_attempted');
+  assert.equal(partial.data.intent.refundedPaise, 100);
+  assert.equal(partial.data.intent.status, 'succeeded', 'partial refund keeps the intent settled');
+  assert.equal(partial.data.intent.refunds.length, 1);
+  assert.equal(partial.data.intent.refunds[0].reason, 'Partial goodwill refund');
+
+  let current = await state();
+  let payment = current.payments.find((entry) => entry.intentId === settled.intentId);
+  assert.equal(payment.refundedPaise, 100);
+  assert.equal(payment.status, 'succeeded');
+
+  let report = await api('GET', '/api/admin/reconciliation', undefined, manager);
+  let row = report.data.rows.find((entry) => entry.intentId === settled.intentId);
+  assert.equal(row.state, 'partially_refunded');
+  assert.equal(row.refundedPaise, 100);
+
+  const overRefund = await api('POST', '/api/payments/refund', {
+    intentId: settled.intentId,
+    amountPaise: settled.amountPaise,
+  }, manager);
+  assert.equal(overRefund.status, 400, 'cannot refund more than the remaining amount');
+  assert.equal(overRefund.data.error.code, 'VALIDATION_ERROR');
+
+  const remainder = settled.amountPaise - 100;
+  const full = await api('POST', '/api/payments/refund', {
+    intentId: settled.intentId,
+    amountPaise: remainder,
+  }, manager);
+  assert.equal(full.status, 200, JSON.stringify(full.data));
+  assert.equal(full.data.intent.status, 'refunded');
+  assert.equal(full.data.intent.refundedPaise, settled.amountPaise);
+
+  current = await state();
+  payment = current.payments.find((entry) => entry.intentId === settled.intentId);
+  assert.equal(payment.status, 'refunded');
+  assert.equal(current.orders.find((entry) => entry.id === settled.order.id).paymentStatus, 'refunded');
+
+  report = await api('GET', '/api/admin/reconciliation', undefined, manager);
+  row = report.data.rows.find((entry) => entry.intentId === settled.intentId);
+  assert.equal(row.state, 'refunded');
+
+  const duplicate = await api('POST', '/api/payments/refund', {
+    intentId: settled.intentId,
+    amountPaise: 1,
+  }, manager);
+  assert.equal(duplicate.status, 400, 'a fully refunded intent cannot be refunded again');
+  await resetState();
+});
+
+test('refund endpoint rejects unauthorized staff, unknown intents and unsettled intents', async () => {
+  await resetState();
+  const kitchen = await login('kitchen');
+  const denied = await api('POST', '/api/payments/refund', { intentId: 'intent_missing', amountPaise: 100 }, kitchen);
+  assert.equal(denied.status, 403);
+
+  const manager = await login('manager');
+  const unknown = await api('POST', '/api/payments/refund', { intentId: 'intent_missing', amountPaise: 100 }, manager);
+  assert.equal(unknown.status, 404);
+
+  const order = await placeTestOrder(10);
+  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const unsettled = await api('POST', '/api/payments/refund', {
+    intentId: created.data.intentId,
+    amountPaise: 100,
+  }, manager);
+  assert.equal(unsettled.status, 409);
+  assert.equal(unsettled.data.error.code, 'CONFLICT');
+  await resetState();
 });

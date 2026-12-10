@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
+import { getStaffSession } from '@/lib/auth';
 import { DomainError } from '@/lib/domain/rules';
 import { errorResponse } from '@/lib/server/respond';
+import { assertGuestPaymentTargetScope, customerScopeFromRequest } from '@/lib/server/scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +20,11 @@ export async function POST(request: Request) {
     }
 
     const adapter = await getAdapter();
+    const staff = await getStaffSession(request);
+    if (!staff) {
+      const snapshot = await adapter.getSnapshot();
+      assertGuestPaymentTargetScope({ intentId: body.intentId }, snapshot, customerScopeFromRequest(request).guestToken);
+    }
     const updated = await adapter.apply({
       type: 'CANCEL_PAYMENT_INTENT',
       role: 'customer',

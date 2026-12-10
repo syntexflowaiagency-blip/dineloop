@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
 import { DomainError } from '@/lib/domain/rules';
 import type { Mutation } from '@/lib/domain/reducer';
-import { getGateway } from '@/lib/payments/gateway';
+import { getGateway, razorpayConfig, assertRazorpayGatewayUsable } from '@/lib/payments/gateway';
 import { errorResponse } from '@/lib/server/respond';
 
 export const dynamic = 'force-dynamic';
@@ -27,11 +27,10 @@ type RazorpayPayment = {
 };
 
 async function fetchRazorpayPayment(paymentId: string): Promise<RazorpayPayment> {
-  const keyId = process.env.RAZORPAY_KEY_ID ?? '';
-  const keySecret = process.env.RAZORPAY_KEY_SECRET ?? '';
-  if (!keyId.startsWith('rzp_test_') || !keySecret) {
-    throw new DomainError('PAYMENT_CONFIG', 'Razorpay sandbox is not configured on the server.', 503);
-  }
+  const config = razorpayConfig();
+  assertRazorpayGatewayUsable(config);
+  const keyId = config.keyId;
+  const keySecret = config.keySecret;
   const response = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
     headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}` },
     cache: 'no-store',

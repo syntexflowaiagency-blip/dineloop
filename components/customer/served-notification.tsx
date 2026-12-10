@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { BellRing, CheckCircle2, CircleAlert, Loader2 } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { Button } from '@/components/ui/button';
 import type { Order } from '@/lib/domain/types';
 import { cn, formatTime } from '@/lib/utils';
@@ -22,6 +23,7 @@ export function ServedNotification({
   compact?: boolean;
 }) {
   const { mutate } = useTableFlow();
+  const { pushToast } = useToast();
   const [busy, setBusy] = useState<'yes' | 'not_yet' | null>(null);
   const [answered, setAnswered] = useState<'received' | 'not_yet' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -50,8 +52,11 @@ export function ServedNotification({
     if (result.ok) {
       setAnswered('received');
       setMessage('Thanks! We have let the team know your order reached the table.');
+      pushToast({ tone: 'success', title: `Order #${order.orderNumber} marked received` });
     } else {
-      setMessage(result.error ?? 'Could not confirm receipt. Please try again.');
+      const msg = result.error ?? 'Could not confirm receipt. Please try again.';
+      setMessage(msg);
+      pushToast({ tone: 'error', title: 'Could not confirm', description: msg });
     }
   }
 
@@ -63,8 +68,11 @@ export function ServedNotification({
     if (result.ok) {
       setAnswered('not_yet');
       setMessage('Thanks — staff have been alerted. This order stays open until it reaches you.');
+      pushToast({ tone: 'info', title: 'Staff alerted', description: 'A team member will bring your order shortly.' });
     } else {
-      setMessage(result.error ?? 'Could not alert the team. Please call staff.');
+      const msg = result.error ?? 'Could not alert the team. Please call staff.';
+      setMessage(msg);
+      pushToast({ tone: 'error', title: 'Alert failed', description: msg });
     }
   }
 
@@ -73,7 +81,7 @@ export function ServedNotification({
       role="status"
       aria-live="polite"
       className={cn(
-        'rounded-card border border-forest/30 bg-forest/5 shadow-card',
+        'animate-slide-up-sm rounded-card border border-forest/30 bg-forest/5 shadow-card',
         compact ? 'p-4' : 'p-5',
         className,
       )}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { Input, Label, Textarea } from '@/components/ui/input';
+import { Label, Textarea } from '@/components/ui/input';
 import { MAX_QUANTITY_PER_ITEM, priceCartLine, DomainError } from '@/lib/domain/rules';
 import type { CartLine, CustomizationGroup, MenuItem } from '@/lib/domain/types';
 import { cn, formatINR } from '@/lib/utils';
@@ -30,15 +30,28 @@ export function ItemModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || !item || !initialLine) return;
-    const next: Record<string, string[]> = {};
-    for (const option of initialLine.options) {
-      next[option.groupId] = [...(next[option.groupId] ?? []), option.optionId];
+    if (!open || !item) {
+      setSelected({});
+      setQuantity(1);
+      setNotes('');
+      setError(null);
+      return;
     }
-    setSelected(next);
-    setQuantity(initialLine.quantity);
-    setNotes(initialLine.notes);
-    setError(null);
+    if (initialLine) {
+      const next: Record<string, string[]> = {};
+      for (const option of initialLine.options) {
+        next[option.groupId] = [...(next[option.groupId] ?? []), option.optionId];
+      }
+      setSelected(next);
+      setQuantity(initialLine.quantity);
+      setNotes(initialLine.notes);
+      setError(null);
+    } else {
+      setSelected({});
+      setQuantity(1);
+      setNotes('');
+      setError(null);
+    }
   }, [open, item, initialLine]);
 
   const itemGroups = useMemo(
@@ -46,15 +59,19 @@ export function ItemModal({
     [item, groups],
   );
 
-  const draft: CartLine | null = item
-    ? {
-        key: `${item.id}|${Object.entries(selected).flatMap(([groupId, ids]) => ids.map((id) => `${groupId}:${id}`)).sort().join(',')}|${notes.trim()}`,
-        menuItemId: item.id,
-        quantity,
-        options: Object.entries(selected).flatMap(([groupId, ids]) => ids.map((optionId) => ({ groupId, optionId }))),
-        notes: notes.trim(),
-      }
-    : null;
+  const draft = useMemo<CartLine | null>(
+    () =>
+      item
+        ? {
+            key: `${item.id}|${Object.entries(selected).flatMap(([groupId, ids]) => ids.map((id) => `${groupId}:${id}`)).sort().join(',')}|${notes.trim()}`,
+            menuItemId: item.id,
+            quantity,
+            options: Object.entries(selected).flatMap(([groupId, ids]) => ids.map((optionId) => ({ groupId, optionId }))),
+            notes: notes.trim(),
+          }
+        : null,
+    [item, selected, quantity, notes],
+  );
 
   const pricing = useMemo(() => {
     if (!draft || !item) return null;
@@ -64,6 +81,10 @@ export function ItemModal({
       return null;
     }
   }, [draft, item, groups]);
+
+  const missingRequiredCount = itemGroups.filter(
+    (group) => group.required && (selected[group.id]?.length ?? 0) < Math.max(1, group.minSelection),
+  ).length;
 
   function reset() {
     setSelected({});
@@ -192,13 +213,20 @@ export function ItemModal({
           {error && <p className="rounded-xl bg-terracotta/10 px-3 py-2 text-sm text-terracotta">{error}</p>}
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-3 border-t border-line pt-4">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <div>
-            <div className="text-xs text-muted">Item total</div>
-            <div className="text-lg font-semibold text-ink">{formatINR(pricing?.lineTotalPaise ?? item.pricePaise * quantity)}</div>
+            <div className="text-xs text-muted">
+              Item total
+              {missingRequiredCount > 0 && (
+                <span className="ml-2 font-semibold text-[#7a551c]">
+                  · {missingRequiredCount} required choice{missingRequiredCount > 1 ? 's' : ''} left
+                </span>
+              )}
+            </div>
+            <div className="text-lg font-semibold tabular-nums text-ink">{formatINR(pricing?.lineTotalPaise ?? item.pricePaise * quantity)}</div>
           </div>
           <Button onClick={add}>
-            <ShoppingCart size={16} /> Add to cart
+            <ShoppingCart size={16} /> {initialLine ? 'Save changes' : 'Add to cart'}
           </Button>
         </div>
       </DialogContent>

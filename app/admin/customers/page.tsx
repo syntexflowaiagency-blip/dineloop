@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import { Gift, Pencil, Plus, Search, ShieldCheck } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, SectionHeading } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, PageSkeleton, SectionHeading } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -19,6 +20,7 @@ const consentLabel: Record<CustomerRecord['consentStatus'], string> = {
 
 export default function AdminCustomersPage() {
   const { snapshot, mutate, role } = useTableFlow();
+  const { pushToast } = useToast();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<CustomerRecord | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export default function AdminCustomersPage() {
     return results;
   }, [snapshot]);
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading customers…</div>;
+  if (!snapshot) return <PageSkeleton cards={4} />;
 
   const threshold = Math.max(2, snapshot.restaurant.settings.loyalty.eligibleVisits);
   const redeemedActivityIds = new Set(
@@ -95,8 +97,14 @@ export default function AdminCustomersPage() {
     setBusyId(activityId);
     const result = await mutate({ type: 'REDEEM_LOYALTY_REWARD', role, activityId, note: `Redeemed by staff for ${label}` });
     setBusyId(null);
-    if (result.ok) setRedeemNotice(`Reward redeemed for ${label}.`);
-    else setPageError(result.error ?? 'Could not redeem reward.');
+    if (result.ok) {
+      const ticket = result.snapshot?.orders[0];
+      const msg = ticket ? `Reward redeemed for ${label} · Kitchen ticket #${ticket.orderNumber} created.` : `Reward redeemed for ${label}.`;
+      setRedeemNotice(msg);
+      pushToast({ tone: 'success', title: 'Loyalty reward redeemed', description: ticket ? `Kitchen ticket #${ticket.orderNumber} queued.` : undefined });
+    } else {
+      setPageError(result.error ?? 'Could not redeem reward.');
+    }
   }
 
   async function redeemCode() {
@@ -109,9 +117,16 @@ export default function AdminCustomersPage() {
     setBusyId(null);
     if (result.ok) {
       setRewardCode('');
-      setRedeemNotice(`Reward ${code} redeemed. It cannot be used again.`);
+      const ticket = result.snapshot?.orders.find((entry) => entry.loyaltyRewardCode?.toUpperCase() === code) ?? result.snapshot?.orders[0];
+      const msg = ticket
+        ? `Reward ${code} redeemed. Complimentary Kitchen ticket #${ticket.orderNumber} sent to Kitchen.`
+        : `Reward ${code} redeemed. It cannot be used again.`;
+      setRedeemNotice(msg);
+      pushToast({ tone: 'success', title: `Reward ${code} redeemed`, description: ticket ? `Kitchen ticket #${ticket.orderNumber} sent to Kitchen.` : 'Marked single-use redeemed.' });
     } else {
-      setPageError(result.error ?? 'Could not redeem reward code.');
+      const msg = result.error ?? 'Could not redeem reward code.';
+      setPageError(msg);
+      pushToast({ tone: 'error', title: 'Redemption failed', description: msg });
     }
   }
 

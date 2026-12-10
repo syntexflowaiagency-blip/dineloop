@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, SectionHeading } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, PageSkeleton, SectionHeading } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -14,11 +15,12 @@ const roles: StaffRole[] = ['owner', 'manager', 'kitchen'];
 
 export default function AdminStaffPage() {
   const { snapshot, mutate, role } = useTableFlow();
+  const { pushToast } = useToast();
   const [editing, setEditing] = useState<StaffRecord | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading staff…</div>;
+  if (!snapshot) return <PageSkeleton cards={3} />;
 
   function newStaff() {
     setFormError(null);
@@ -38,8 +40,12 @@ export default function AdminStaffPage() {
     setFormError(null);
     const result = await mutate({ type: 'UPSERT_STAFF', role, staff });
     setBusyId(null);
-    if (result.ok) setEditing(null);
-    else setFormError(result.error ?? 'Could not save staff member.');
+    if (result.ok) {
+      setEditing(null);
+      pushToast({ tone: 'success', title: `Saved ${staff.name}` });
+    } else {
+      setFormError(result.error ?? 'Could not save staff member.');
+    }
   }
 
   return (

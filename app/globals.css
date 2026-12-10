@@ -2,32 +2,119 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Update 2: one fixed palette. Light/dark only changes surfaces and text, never the brand colours. */
+/* DineLoop neutral identity (default). Brand presets below only swap tokens. */
 :root {
-  --tf-primary: 21 60 53;
-  --tf-primary-dark: 16 47 42;
-  --tf-primary-text: 21 60 53;
-  --tf-accent: 214 232 221;
-  --tf-surface: 246 243 236;
+  --tf-primary: 31 41 55;
+  --tf-primary-dark: 15 23 42;
+  --tf-primary-text: 31 41 55;
+  --tf-accent: 226 232 240;
+  --tf-surface: 248 250 252;
   --tf-card: 255 255 255;
-  --tf-line: 231 229 223;
-  --tf-ink: 37 40 37;
-  --tf-muted: 116 119 112;
-  --border: #e7e5df;
+  --tf-line: 226 232 240;
+  --tf-ink: 15 23 42;
+  --tf-muted: 100 116 139;
+  --border: #e2e8f0;
+  color-scheme: light;
+}
+
+/* Restaurant Emerald */
+html[data-brand='restaurant'] {
+  --tf-primary: 6 95 70;
+  --tf-primary-dark: 6 78 59;
+  --tf-primary-text: 6 95 70;
+  --tf-accent: 209 250 229;
+  --tf-surface: 247 251 248;
+  --tf-card: 255 255 255;
+  --tf-line: 221 233 225;
+  --tf-ink: 15 42 32;
+  --tf-muted: 95 122 110;
+  --border: #dde9e1;
+  color-scheme: light;
+}
+
+/* Café Espresso */
+html[data-brand='cafe'] {
+  --tf-primary: 124 45 18;
+  --tf-primary-dark: 67 20 7;
+  --tf-primary-text: 124 45 18;
+  --tf-accent: 245 230 211;
+  --tf-surface: 251 247 241;
+  --tf-card: 255 255 255;
+  --tf-line: 234 223 210;
+  --tf-ink: 41 37 36;
+  --tf-muted: 139 122 107;
+  --border: #eadfd2;
+  color-scheme: light;
+}
+
+/* Bakery Berry */
+html[data-brand='bakery'] {
+  --tf-primary: 157 23 77;
+  --tf-primary-dark: 131 24 67;
+  --tf-primary-text: 157 23 77;
+  --tf-accent: 252 231 243;
+  --tf-surface: 255 247 251;
+  --tf-card: 255 255 255;
+  --tf-line: 243 221 232;
+  --tf-ink: 63 29 43;
+  --tf-muted: 155 113 131;
+  --border: #f3dde8;
   color-scheme: light;
 }
 
 html[data-theme='dark'] {
-  --tf-primary: 46 125 99;
-  --tf-primary-dark: 34 98 77;
-  --tf-primary-text: 99 199 149;
-  --tf-accent: 38 66 54;
-  --tf-surface: 23 27 25;
-  --tf-card: 35 41 39;
-  --tf-line: 58 66 62;
-  --tf-ink: 245 245 240;
-  --tf-muted: 167 176 169;
-  --border: #3a423e;
+  --tf-primary: 51 65 85;
+  --tf-primary-dark: 30 41 59;
+  --tf-primary-text: 148 163 184;
+  --tf-accent: 30 41 59;
+  --tf-surface: 15 23 42;
+  --tf-card: 17 24 39;
+  --tf-line: 31 41 55;
+  --tf-ink: 241 245 249;
+  --tf-muted: 148 163 184;
+  --border: #1f2937;
+  color-scheme: dark;
+}
+
+html[data-brand='restaurant'][data-theme='dark'] {
+  --tf-primary: 4 120 87;
+  --tf-primary-dark: 6 95 70;
+  --tf-primary-text: 110 231 183;
+  --tf-accent: 6 78 59;
+  --tf-surface: 11 31 25;
+  --tf-card: 17 38 31;
+  --tf-line: 29 58 48;
+  --tf-ink: 236 253 245;
+  --tf-muted: 156 184 172;
+  --border: #1d3a30;
+  color-scheme: dark;
+}
+
+html[data-brand='cafe'][data-theme='dark'] {
+  --tf-primary: 154 52 18;
+  --tf-primary-dark: 124 45 18;
+  --tf-primary-text: 253 186 116;
+  --tf-accent: 67 20 7;
+  --tf-surface: 28 18 13;
+  --tf-card: 38 24 18;
+  --tf-line: 59 36 26;
+  --tf-ink: 253 246 240;
+  --tf-muted: 196 169 154;
+  --border: #3b241a;
+  color-scheme: dark;
+}
+
+html[data-brand='bakery'][data-theme='dark'] {
+  --tf-primary: 190 24 93;
+  --tf-primary-dark: 157 23 77;
+  --tf-primary-text: 249 168 212;
+  --tf-accent: 80 7 36;
+  --tf-surface: 31 13 21;
+  --tf-card: 42 18 28;
+  --tf-line: 67 32 45;
+  --tf-ink: 253 242 248;
+  --tf-muted: 201 160 179;
+  --border: #43202d;
   color-scheme: dark;
 }
 
@@ -37,6 +124,7 @@ html[data-theme='dark'] {
 
 html {
   -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
 }
 
 body {
@@ -44,6 +132,10 @@ body {
   color: rgb(var(--tf-ink));
   font-feature-settings: 'cv11', 'ss01';
   min-height: 100vh;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 button,
@@ -79,7 +171,11 @@ html[data-theme='dark'] .text-\[\#7a551c\] {
 
 @layer components {
   .tf-card {
-    @apply rounded-card border border-line bg-card shadow-card;
+    @apply rounded-card border border-line bg-card shadow-card transition-shadow duration-150;
+  }
+
+  .tf-card-interactive {
+    @apply tf-card hover:border-forest/30 hover:shadow-elevated;
   }
 
   .tf-label {
@@ -87,11 +183,11 @@ html[data-theme='dark'] .text-\[\#7a551c\] {
   }
 
   .tf-input {
-    @apply w-full rounded-input border border-line bg-card px-3 py-2.5 text-sm text-ink placeholder:text-muted focus:border-forest;
+    @apply w-full rounded-input border border-line bg-card px-3 py-2.5 text-sm text-ink placeholder:text-muted transition-colors focus:border-forest;
   }
 
   .tf-btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
   }
 
   .tf-btn-primary {
@@ -105,6 +201,25 @@ html[data-theme='dark'] .text-\[\#7a551c\] {
   .tf-btn-danger {
     @apply tf-btn bg-terracotta text-white hover:bg-[#a44e3d];
   }
+}
+
+@keyframes tf-stamp-pop {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.tf-stamp-pop {
+  animation: tf-stamp-pop 320ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

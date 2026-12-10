@@ -9,11 +9,12 @@ import {
 import { DemoBanner } from '@/components/layout/demo-banner';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useCart } from '@/components/providers/cart-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { AssistancePanel } from '@/components/customer/assistance-panel';
 import { LoyaltyCard } from '@/components/customer/loyalty-card';
 import { ServedNotification } from '@/components/customer/served-notification';
 import { ReadyNotification } from '@/components/customer/ready-notification';
-import { EmptyState, Money, StatusBadge } from '@/components/shared/ui-bits';
+import { EmptyState, Money, PageSkeleton, StatusBadge } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { useGuestToken } from '@/lib/guest';
 import { orderEta, type EtaProgress } from '@/lib/domain/eta';
@@ -57,6 +58,7 @@ function OrderTrackingContent() {
   const search = useSearchParams();
   const { snapshot, mutate } = useTableFlow();
   const { clear } = useCart();
+  const { pushToast } = useToast();
   const guestToken = useGuestToken();
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,6 +73,7 @@ function OrderTrackingContent() {
   }, []);
 
   const order = snapshot?.orders.find((entry) => entry.id === params.orderId) ?? null;
+  const orderId = order?.id ?? null;
   const sessionId = order?.sessionId ?? null;
   const eta = useMemo(
     () => (order && snapshot ? orderEta(order, snapshot.menuItems, now) : null),
@@ -78,25 +81,34 @@ function OrderTrackingContent() {
   );
 
   const loadBill = useCallback(async () => {
-    if (!sessionId) return;
+    if (!orderId) return;
     setBillLoading(true);
     try {
-      const response = await fetch(`/api/sessions/${sessionId}/bill`, { cache: 'no-store' });
-      if (!response.ok) throw new Error('Could not load the table bill.');
+      const headers = guestToken ? { 'x-guest-token': guestToken } : undefined;
+      const endpoint = sessionId ? `/api/sessions/${sessionId}/bill` : `/api/orders/${orderId}/bill`;
+      const response = await fetch(endpoint, { cache: 'no-store', headers });
+      if (!response.ok) throw new Error('Could not load the bill.');
       setBill((await response.json()) as BillPreview);
       setBillError(null);
     } catch (caught) {
-      setBillError(caught instanceof Error ? caught.message : 'Could not load the table bill.');
+      setBillError(caught instanceof Error ? caught.message : 'Could not load the bill.');
     } finally {
       setBillLoading(false);
     }
-  }, [sessionId]);
+  }, [orderId, sessionId, guestToken]);
 
   useEffect(() => {
     void loadBill();
   }, [loadBill]);
 
-  if (!snapshot) return <main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading order…</main>;
+  if (!snapshot) {
+    return (
+      <main className="min-h-screen bg-surface">
+        <DemoBanner compact />
+        <PageSkeleton cards={3} />
+      </main>
+    );
+  }
 
   if (!order) {
     return (
@@ -106,8 +118,9 @@ function OrderTrackingContent() {
     );
   }
 
-  const table = snapshot.tables.find((entry) => entry.id === order.tableId);
-  const tableQuery = search.get('table') ?? String(table?.tableNumber ?? 7);
+  const table = order.tableId ? snapshot.tables.find((entry) => entry.id === order.tableId) : null;
+  const tableQuery = search.get('table') ?? (table ? String(table.tableNumber) : '');
+  const navQuery = tableQuery ? `?table=${tableQuery}` : `?mode=${order.fulfilmentMode ?? 'counter'}`;
   const justPlaced = search.get('placed') === '1';
   const currentIndex = order.status === 'cancelled'
     ? -1
@@ -118,33 +131,53 @@ function OrderTrackingContent() {
   const elapsed = elapsedMinutes(order.createdAt, order.closedAt ?? null);
   const copy = etaCopy(order, eta);
   const progress = order.status === 'cancelled' ? 0 : ['ready', 'served', 'received', 'closed'].includes(order.status) ? 100 : (eta?.percent ?? 0);
-  const sessionOrders = snapshot.orders
-    .filter((entry) => entry.sessionId === order.sessionId && entry.status !== 'cancelled')
-    .sort((a, b) => a.orderNumber - b.orderNumber);
+  const sessionOrders = order.sessionId
+    ? snapshot.orders
+        .filter((entry) => entry.sessionId === order.sessionId && entry.status !== 'cancelled')
+        .sort((a, b) => a.orderNumber - b.orderNumber)
+    : [order];
   const sessionOutstandingPaise = sessionOrders
     .filter((entry) => entry.paymentStatus !== 'paid' && entry.paymentStatus !== 'refunded')
     .reduce((sum, entry) => sum + entry.totalPaise, 0);
-  const billRequested = snapshot.assistance.some(
-    (request) => request.tableId === order.tableId && request.requestType === 'bill' && request.status !== 'resolved',
-  );
+  const billRequested = order.tableId
+    ? snapshot.assistance.some(
+        (request) => request.tableId === order.tableId && request.requestType === 'bill' && request.status !== 'resolved',
+      )
+    : false;
 
   async function requestHelp(type: RequestType, note: string) {
-    const res = await mutate({ type: 'CREATE_ASSISTANCE', role: 'customer', tableId: order!.tableId, orderId: order!.id, requestType: type, note });
-    if (res.ok) setNotice('Request sent. The restaurant team has been notified.');
+    if (!order?.tableId) return;
+    const res = await mutate({ type: 'CREATE_ASSISTANCE', role: 'customer', tableId: order.tableId, orderId: order.id, requestType: type, note });
+    if (res.ok) {
+      setNotice('Request sent. The restaurant team has been notified.');
+      pushToast({ tone: 'success', title: 'Assistance request sent', description: 'A team member will check on your table.' });
+    } else {
+      pushToast({ tone: 'error', title: 'Request failed', description: res.error ?? 'Could not send request.' });
+    }
   }
 
   async function requestBill() {
+    if (!order?.sessionId) return;
     setBillBusy(true);
     setNotice(null);
-    const res = await mutate({ type: 'REQUEST_BILL', role: 'customer', sessionId: order!.sessionId, orderId: order!.id });
+    const res = await mutate({ type: 'REQUEST_BILL', role: 'customer', sessionId: order.sessionId, orderId: order.id });
     if (res.ok) {
       setNotice('Bill request sent. This preview is read-only — nothing has been charged.');
+      pushToast({ tone: 'success', title: 'Bill requested', description: 'Staff have been notified.' });
       await loadBill();
     } else {
-      setNotice(res.error ?? 'Could not request the bill right now.');
+      const msg = res.error ?? 'Could not request the bill right now.';
+      setNotice(msg);
+      pushToast({ tone: 'error', title: 'Bill request failed', description: msg });
     }
     setBillBusy(false);
   }
+
+  const locationSummary = table
+    ? `Table ${table.label}`
+    : order.fulfilmentMode === 'pickup'
+      ? `Pickup ${order.pickupCode || ''}${order.customerName ? ` · ${order.customerName}` : ''}`
+      : `Counter ${order.pickupCode || ''}${order.customerName ? ` · ${order.customerName}` : ''}`;
 
   return (
     <main className="min-h-screen bg-surface pb-20">
@@ -152,9 +185,24 @@ function OrderTrackingContent() {
       <div className="mx-auto max-w-2xl px-4 py-6 md:px-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted">Order #{order.orderNumber}</div>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">Track your order</h1>
-            <p className="mt-1 text-sm text-muted">Table {table?.label} · Placed at {formatTime(order.createdAt)} · {elapsed} min ago</p>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
+              <span>Order #{order.orderNumber}</span>
+              {order.isComplimentary && (
+                <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-forestText">Complimentary Loyalty Reward</span>
+              )}
+              {order.isPreorder && (
+                <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold text-forestText">Preorder</span>
+              )}
+            </div>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">Track your order</h1>
+            <p className="mt-1 text-sm text-muted">
+              {locationSummary} · Placed at {formatTime(order.createdAt)} · {elapsed} min ago
+            </p>
+            {order.pickupAt && (
+              <p className="mt-1 text-xs font-semibold text-forestText">
+                Scheduled pickup: {new Date(order.pickupAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+              </p>
+            )}
           </div>
           <div className="flex flex-col items-end gap-2">
             <StatusBadge status={order.status} />
@@ -201,8 +249,8 @@ function OrderTrackingContent() {
           </div>
         )}
 
-        <section className="mt-6 overflow-hidden rounded-card border border-line bg-card">
-          <div className="flex flex-wrap items-center gap-4 p-5">
+        <section className="mt-5 overflow-hidden rounded-card border border-line bg-card sm:mt-6">
+          <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
             <span className={cn(
               'flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl',
               ['ready', 'served', 'received', 'closed'].includes(order.status)
@@ -244,7 +292,7 @@ function OrderTrackingContent() {
           {order.status === 'cancelled' ? (
             <div className="mt-4 rounded-xl bg-terracotta/10 p-4 text-sm text-terracotta">This order was cancelled.</div>
           ) : (
-            <ol className="relative mt-5 space-y-6">
+            <ol className="relative mt-4 space-y-4 sm:mt-5 sm:space-y-6">
               {steps.map((step, index) => {
                 const complete = index <= currentIndex;
                 const active = index === activeIndex;
@@ -364,16 +412,18 @@ function OrderTrackingContent() {
           )}
 
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <Button
-              variant="secondary"
-              onClick={() => void requestBill()}
-              disabled={billBusy || billRequested || (bill ? bill.amountPaise === 0 : sessionOutstandingPaise === 0)}
-            >
-              {billBusy ? <Loader2 size={15} className="animate-spin" /> : <ReceiptText size={15} />}
-              {billBusy ? 'Requesting…' : billRequested ? 'Bill requested' : 'Request bill'}
-            </Button>
+            {order.sessionId && (
+              <Button
+                variant="secondary"
+                onClick={() => void requestBill()}
+                disabled={billBusy || billRequested || (bill ? bill.amountPaise === 0 : sessionOutstandingPaise === 0)}
+              >
+                {billBusy ? <Loader2 size={15} className="animate-spin" /> : <ReceiptText size={15} />}
+                {billBusy ? 'Requesting…' : billRequested ? 'Bill requested' : 'Request bill'}
+              </Button>
+            )}
             <Button asChild variant="secondary">
-              <Link href={`/bill/${order.id}?table=${tableQuery}`}>
+              <Link href={`/bill/${order.id}${navQuery}`}>
                 <ShieldCheck size={15} /> {sessionOutstandingPaise > 0 ? 'Review & pay' : 'View receipt'}
               </Link>
             </Button>
@@ -382,13 +432,17 @@ function OrderTrackingContent() {
         </section>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <Button asChild variant="secondary"><Link href={`/bill/${order.id}?table=${tableQuery}`}><ReceiptText size={15} /> {order.paymentStatus === 'paid' ? 'Receipt' : 'View bill'}</Link></Button>
-          <Button asChild variant="secondary"><Link href={`/feedback/${order.id}?table=${tableQuery}`}><Star size={15} /> Feedback</Link></Button>
-          <Button asChild variant="secondary" onClick={() => clear()}><Link href={`/menu/${snapshot.restaurant.slug}?table=${tableQuery}`}><PlusCircle size={15} /> Order more</Link></Button>
+          <Button asChild variant="secondary"><Link href={`/bill/${order.id}${navQuery}`}><ReceiptText size={15} /> {order.paymentStatus === 'paid' ? 'Receipt' : 'View bill'}</Link></Button>
+          <Button asChild variant="secondary"><Link href={`/feedback/${order.id}${navQuery}`}><Star size={15} /> Feedback</Link></Button>
+          <Button asChild variant="secondary" onClick={() => clear()}><Link href={`/menu/${snapshot.restaurant.slug}${navQuery}`}><PlusCircle size={15} /> Order more</Link></Button>
         </div>
-        <p className="mt-2 text-xs text-muted">You can place multiple orders from the same table session.</p>
+        <p className="mt-2 text-xs text-muted">
+          {order.sessionId
+            ? 'You can place multiple orders from the same table session.'
+            : 'Need more items? Tap Order more to start another order.'}
+        </p>
 
-        <AssistancePanelHost orderId={order.id} tableId={order.tableId} onSubmit={requestHelp} />
+        {order.tableId && <AssistancePanelHost orderId={order.id} tableId={order.tableId} onSubmit={requestHelp} />}
 
         <LoyaltyCard guestToken={guestToken} className="mt-4" />
       </div>
@@ -398,7 +452,7 @@ function OrderTrackingContent() {
 
 export default function OrderTrackingPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading order…</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-surface"><PageSkeleton cards={3} /></main>}>
       <OrderTrackingContent />
     </Suspense>
   );

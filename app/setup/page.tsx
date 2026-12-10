@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import type { RestaurantProfile } from '@/lib/domain/types';
-import { FIXED_THEME } from '@/lib/setup/colors';
+import { DEFAULT_THEME } from '@/lib/setup/colors';
 import { MENU_CSV_TEMPLATE, parseMenuCsv } from '@/lib/setup/csv';
 import { cn } from '@/lib/utils';
 
@@ -127,7 +127,13 @@ export default function SetupPage() {
   }
 
   async function saveBranding() {
-    const saved = await run('Branding', { type: 'UPDATE_BRANDING', role, logoUrl, theme: FIXED_THEME });
+    const saved = await run('Branding', {
+      type: 'UPDATE_BRANDING',
+      role,
+      logoUrl,
+      theme: snapshot?.restaurant.theme ?? DEFAULT_THEME,
+      themePreset: snapshot?.restaurant.themePreset ?? 'neutral',
+    });
     if (saved) setStep(3);
   }
 
@@ -187,7 +193,7 @@ export default function SetupPage() {
             </Link>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink">Café setup</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              Configure this deployment for a real café: details, tables, logo and a menu CSV. One fixed palette is used everywhere; switch between light and dark from the top bar. Everything saves to the shared demo state.
+              Configure this deployment for a real café: details, tables, logo and a menu CSV. A neutral DineLoop identity is used by default; choose a brand preset in Settings → Appearance, and switch light, dark or system mode from the top bar. Everything saves to the shared demo state.
             </p>
           </div>
           <Button variant="secondary" onClick={exportSetup}><Download size={16} /> Export setup</Button>
@@ -309,12 +315,12 @@ export default function SetupPage() {
                 </div>
 
                 <div className="rounded-card border border-line bg-surface p-5 text-sm leading-relaxed text-muted">
-                  <div className="text-base font-semibold text-ink">One palette, two appearances</div>
+                  <div className="text-base font-semibold text-ink">Brand presets, two appearances</div>
                   <p className="mt-2">
-                    TableFlow uses a single fixed brand palette for every café. The logo is resized locally to 256px and stored with your setup — no image is sent to an external service.
+                    DineLoop starts with a neutral platform identity. Pick a restaurant, café or bakery brand preset later in Settings → Appearance. The logo is resized locally to 256px and stored with your setup — no image is sent to an external service.
                   </p>
                   <p className="mt-3">
-                    Use the <strong className="text-ink">Dark / Light</strong> button in the top bar to switch the whole interface. Dark mode uses the same high-contrast surfaces as the kitchen display.
+                    Use the <strong className="text-ink">appearance control</strong> in the top bar to switch light, dark or system mode. The whole interface updates without a reload.
                   </p>
                 </div>
               </div>

@@ -1,11 +1,24 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, Gift, IdCard, Sparkles, Trophy } from 'lucide-react';
+import { Check, Clock3, Gift, IdCard, PartyPopper, Sparkles, Trophy, X } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { LoyaltyReward } from '@/lib/domain/types';
 import { cn } from '@/lib/utils';
+
+const REWARD_STATUS_LABEL: Record<LoyaltyReward['status'], string> = {
+  active: 'Ready to use',
+  redeemed: 'Used',
+  expired: 'Expired',
+};
+
+function formatRewardDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
 
 /**
  * Digital stamp card. Visits are counted only when the restaurant closes an
@@ -28,6 +41,7 @@ export function LoyaltyCard({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [celebrationDismissed, setCelebrationDismissed] = useState(false);
 
   const loyalty = snapshot?.restaurant.settings.loyalty;
 
@@ -64,13 +78,19 @@ export function LoyaltyCard({
     };
   }, [snapshot, loyalty, guestToken]);
 
-  const activeRewards = useMemo(
+  const rewards = useMemo(
     () =>
       (snapshot?.loyaltyRewards ?? [])
-        .filter((reward) => guestToken && reward.guestToken === guestToken && reward.status === 'active')
-        .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt)),
+        .filter((reward) => guestToken && reward.guestToken === guestToken)
+        .sort((a, b) => {
+          if (a.status === 'active' && b.status !== 'active') return -1;
+          if (b.status === 'active' && a.status !== 'active') return 1;
+          return b.issuedAt.localeCompare(a.issuedAt);
+        }),
     [snapshot, guestToken],
   );
+
+  const activeRewards = rewards.filter((reward) => reward.status === 'active');
 
   if (!snapshot || !loyalty?.enabled || !progress) return null;
 
@@ -117,6 +137,29 @@ export function LoyaltyCard({
         )}
       </div>
 
+      {activeRewards.length > 0 && !celebrationDismissed && (
+        <div
+          role="status"
+          className="relative mt-4 overflow-hidden rounded-2xl border border-success/30 bg-gradient-to-br from-success/15 via-accent/40 to-card p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setCelebrationDismissed(true)}
+            aria-label="Dismiss reward celebration"
+            className="absolute right-2 top-2 rounded-full p-1 text-muted transition-colors hover:bg-card hover:text-ink"
+          >
+            <X size={14} />
+          </button>
+          <p className="flex items-center gap-2 text-sm font-bold text-ink">
+            <PartyPopper size={18} className="text-success" /> Your stamp card is full!
+          </p>
+          <p className="mt-1 max-w-[36ch] text-xs text-muted">
+            You have {activeRewards.length} reward{activeRewards.length > 1 ? 's' : ''} ready. Show the code below to staff — it
+            is single-use and stays valid until {formatRewardDate(activeRewards[0].expiresAt)}.
+          </p>
+        </div>
+      )}
+
       <div className="mt-4 rounded-2xl border border-dashed border-forest/30 bg-gradient-to-br from-forest/5 to-accent/30 p-4">
         <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-wide text-muted">
           <span>{snapshot.restaurant.name}</span>
@@ -137,9 +180,10 @@ export function LoyaltyCard({
                 className={cn(
                   'flex aspect-square items-center justify-center rounded-full border-2 text-sm font-bold transition-colors',
                   filled
-                    ? 'border-forest bg-forest text-white'
+                    ? 'tf-stamp-pop border-forest bg-forest text-white'
                     : 'border-dashed border-line bg-card/70 text-muted',
                 )}
+                style={{ animationDelay: `${index * 45}ms` }}
               >
                 {filled ? <Check size={16} strokeWidth={3} /> : index + 1}
               </div>
@@ -158,24 +202,56 @@ export function LoyaltyCard({
           </span>
         </div>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-card">
-          <div className="h-full rounded-full bg-forest transition-all" style={{ width: `${progress.percent}%` }} />
+          <div
+            className="h-full rounded-full bg-forest transition-all duration-500"
+            style={{ width: `${progress.percent}%` }}
+          />
         </div>
       </div>
 
-      {activeRewards.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {activeRewards.map((reward) => (
-            <div key={reward.id} className="rounded-xl border border-success/30 bg-success/5 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-success">Reward code</span>
-                <span className="font-mono text-base font-bold tracking-widest text-ink">{reward.code}</span>
-              </div>
-              <p className="mt-1 text-xs text-muted">
-                {reward.description} · Valid until {new Date(reward.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}.
-                Show this code to staff; each code works once.
-              </p>
-            </div>
-          ))}
+      {rewards.length > 0 && (
+        <div className="mt-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-muted">My rewards</h3>
+            <span className="text-xs text-muted">
+              {activeRewards.length} active · {rewards.length} total
+            </span>
+          </div>
+          <ul className="mt-2 space-y-2">
+            {rewards.map((reward) => (
+              <li
+                key={reward.id}
+                className={cn(
+                  'rounded-xl border p-3',
+                  reward.status === 'active'
+                    ? 'border-success/30 bg-success/5'
+                    : 'border-line bg-surface/60',
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                    {reward.status === 'active' ? <Gift size={12} className="text-success" /> : reward.status === 'expired' ? <Clock3 size={12} /> : <Check size={12} />}
+                    {REWARD_STATUS_LABEL[reward.status]}
+                  </span>
+                  <span
+                    className={cn(
+                      'font-mono text-base font-bold tracking-widest',
+                      reward.status === 'active' ? 'text-ink' : 'text-muted line-through',
+                    )}
+                  >
+                    {reward.code}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  {reward.description} · {reward.status === 'redeemed'
+                    ? `Used ${formatRewardDate(reward.redeemedAt ?? reward.issuedAt)}`
+                    : reward.status === 'expired'
+                      ? `Expired ${formatRewardDate(reward.expiresAt)}`
+                      : `Valid until ${formatRewardDate(reward.expiresAt)}`}
+                </p>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

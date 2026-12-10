@@ -11,6 +11,11 @@ export type FulfilmentMode = 'table' | 'counter' | 'pickup';
 export type RequestStatus = 'pending' | 'acknowledged' | 'resolved';
 export type RequestType = 'waiter' | 'water' | 'cutlery' | 'bill' | 'other';
 export type StaffRole = 'owner' | 'manager' | 'waiter' | 'kitchen';
+/**
+ * Brand palettes. The preset drives the interface tokens (`data-brand`) and the
+ * tenant `theme` used by QR codes and the payment gateway.
+ */
+export type ThemePresetId = 'neutral' | 'restaurant' | 'cafe' | 'bakery';
 
 export interface WifiSettings {
   enabled: boolean;
@@ -39,6 +44,32 @@ export interface SpecialsSettings {
   addOnMenuItemIds: string[];
 }
 
+export type PairingSource = 'manual' | 'category' | 'cooccurrence';
+
+/**
+ * A deterministic "goes well with" edge between two menu items. Owner-defined
+ * manual pairs always outrank generated category/co-occurrence pairs.
+ */
+export interface MenuItemPairing {
+  id: string;
+  restaurantId: string;
+  menuItemId: string;
+  recommendedMenuItemId: string;
+  /** 1–100; higher means stronger. */
+  weight: number;
+  source: PairingSource;
+}
+
+export interface RecommendationEvent {
+  id: string;
+  restaurantId: string;
+  menuItemId: string;
+  event: 'impression' | 'accept';
+  /** Cart item IDs that provided context when the event fired. */
+  contextMenuItemIds: string[];
+  createdAt: string;
+}
+
 export interface OperationsSettings {
   delayDetectionEnabled: boolean;
   delayGraceMinutes: number;
@@ -57,6 +88,8 @@ export interface PaymentSettings {
 
 export interface RestaurantSettings {
   taxBps: number;
+  /** How the tax total is presented on invoices. Defaults to CGST + SGST. */
+  taxBreakup?: 'cgst_sgst' | 'igst';
   serviceChargeBps: number;
   tippingEnabled: boolean;
   loyaltyEnabled: boolean;
@@ -94,6 +127,7 @@ export interface Restaurant extends RestaurantProfile {
   id: string;
   logoUrl: string;
   theme: BrandTheme;
+  themePreset: ThemePresetId;
   currency: 'INR';
   businessType: BusinessType;
   /** Enabled fulfilment modes; the first entry is the default. */
@@ -194,8 +228,22 @@ export interface OrderItem {
 export interface Order {
   id: string;
   restaurantId: string;
-  tableId: string;
-  sessionId: string;
+  /** Null for standalone counter or pickup/preorder orders outside table sessions. */
+  tableId: string | null;
+  /** Null for counter or pickup/preorder orders settled independently. */
+  sessionId: string | null;
+  fulfilmentMode?: FulfilmentMode;
+  customerName?: string;
+  customerPhone?: string;
+  /** Scheduled pickup ISO timestamp (present on preorders). */
+  pickupAt?: string | null;
+  isPreorder?: boolean;
+  /** Short pickup / counter reference (e.g. PK-4821). */
+  pickupCode?: string;
+  /** True for 0-paise complimentary Kitchen tickets redeemed via loyalty. */
+  isComplimentary?: boolean;
+  loyaltyRewardId?: string | null;
+  loyaltyRewardCode?: string | null;
   /** Optional anonymous device token used for guest loyalty progress. Never an account. */
   guestToken?: string;
   orderNumber: number;
@@ -242,18 +290,32 @@ export interface Payment {
   cashConfirmedBy?: StaffRole | null;
   /** Set for gateway payments; links the payment to its intent and receipt. */
   intentId?: string;
-  sessionId?: string;
+  sessionId?: string | null;
   receiptNumber?: string;
   reconciliationState?: 'not_required' | 'pending' | 'matched' | 'unmatched';
   gatewayReference?: string;
+  /** Total refunded against this payment, in paise. */
+  refundedPaise?: number;
 }
 
-export type PaymentIntentStatus = 'created' | 'pending' | 'succeeded' | 'failed' | 'cancelled';
+export type PaymentIntentStatus = 'created' | 'pending' | 'succeeded' | 'failed' | 'cancelled' | 'refunded';
+
+export interface PaymentRefund {
+  id: string;
+  amountPaise: number;
+  reason: string;
+  gatewayRefundId: string;
+  createdAt: string;
+  createdBy: StaffRole;
+}
 
 export interface PaymentIntent {
   id: string;
   restaurantId: string;
-  sessionId: string;
+  /** Null when settling an independent counter or pickup order. */
+  sessionId: string | null;
+  /** Present when settling a standalone order outside a table session. */
+  orderId?: string | null;
   orderIds: string[];
   amountPaise: number;
   tipPaise: number;
@@ -268,6 +330,9 @@ export interface PaymentIntent {
   receiptNumber: string;
   processedEventIds: string[];
   checkoutKeyId?: string;
+  /** Total refunded against this intent, in paise (never exceeds amountPaise). */
+  refundedPaise?: number;
+  refunds?: PaymentRefund[];
 }
 
 export type NotificationEventType =
@@ -309,7 +374,7 @@ export interface LoyaltyActivity {
   customerId: string | null;
   /** Optional guest-only identifier kept in the browser; never an account. */
   guestToken: string;
-  sessionId: string;
+  sessionId: string | null;
   orderId: string;
   type: LoyaltyActivityType;
   eventKey: string;
@@ -319,6 +384,8 @@ export interface LoyaltyActivity {
   redeemedActivityId?: string;
   /** Present when a reward is earned. */
   rewardId?: string;
+  /** Complimentary kitchen ticket created upon redemption. */
+  redeemedOrderId?: string | null;
   createdAt: string;
 }
 
@@ -338,6 +405,7 @@ export interface LoyaltyReward {
   expiresAt: string;
   redeemedAt: string | null;
   redeemedBy: StaffRole | null;
+  redeemedOrderId?: string | null;
   note: string;
 }
 
@@ -348,6 +416,14 @@ export interface Feedback {
   rating: number;
   message: string;
   createdAt: string;
+  /** Owner/manager reply. Empty until staff respond; guests do not receive it. */
+  reply?: string;
+  repliedAt?: string | null;
+  repliedBy?: Role | null;
+  /** Staff moderation flag, independent of the star rating. */
+  flagged?: boolean;
+  flaggedAt?: string | null;
+  flaggedBy?: Role | null;
 }
 
 export interface AssistanceRequest {
@@ -406,6 +482,8 @@ export interface Snapshot {
   notifications: NotificationRecord[];
   loyaltyActivity: LoyaltyActivity[];
   loyaltyRewards: LoyaltyReward[];
+  pairings: MenuItemPairing[];
+  recommendationEvents: RecommendationEvent[];
   feedback: Feedback[];
   assistance: AssistanceRequest[];
   customers: CustomerRecord[];

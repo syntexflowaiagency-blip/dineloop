@@ -3,12 +3,18 @@
 import { createClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import {
+  createPollingRefreshStrategy,
+  createSubscriptionRefreshStrategy,
+  type RefreshStrategy,
+} from '@/lib/client/refresh-strategy';
 import type { Mutation } from '@/lib/domain/reducer';
 import { DEMO_RESTAURANT_ID } from '@/lib/domain/seed';
 import type { Role, Snapshot, StaffRole } from '@/lib/domain/types';
 
 type MutateResult = { ok: boolean; error?: string; snapshot?: Snapshot };
-type ThemeMode = 'light' | 'dark';
+type ThemeMode = 'light' | 'dark' | 'system';
+type ResolvedTheme = 'light' | 'dark';
 
 export interface StaffIdentity {
   name: string;
@@ -23,6 +29,7 @@ interface SnapshotContextValue {
   staff: StaffIdentity | null;
   tableNumber: number;
   mode: ThemeMode;
+  resolvedMode: ResolvedTheme;
   setMode: (mode: ThemeMode) => void;
   toggleMode: () => void;
   setRole: (role: Role) => void;
@@ -74,7 +81,8 @@ export function SnapshotProvider({ children }: { children: React.ReactNode }) {
   const [role, setRoleState] = useState<Role>('customer');
   const [staff, setStaff] = useState<StaffIdentity | null>(null);
   const [tableNumber, setTableState] = useState(7);
-  const [mode, setModeState] = useState<ThemeMode>('light');
+  const [mode, setModeState] = useState<ThemeMode>('system');
+  const [systemDark, setSystemDark] = useState(false);
   const tableRef = useRef(tableNumber);
   tableRef.current = tableNumber;
 
@@ -127,49 +135,77 @@ export function SnapshotProvider({ children }: { children: React.ReactNode }) {
     const savedTable = Number(readCookie('tf_table'));
     if (Number.isInteger(savedTable) && savedTable > 0) setTableState(savedTable);
     const savedMode = window.localStorage.getItem('tf_theme');
-    if (savedMode === 'dark' || savedMode === 'light') setModeState(savedMode);
+    if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') setModeState(savedMode);
     void syncSession();
     void refresh();
   }, [refresh, syncSession]);
 
   useEffect(() => {
+    const fromUrl = requestTable(0);
+    if (fromUrl > 0) {
+      writeCookie('tf_table', String(fromUrl));
+      setTableState(fromUrl);
+    }
     void syncSession();
-  }, [pathname, syncSession]);
+    void refresh();
+  }, [pathname, refresh, syncSession]);
 
   useEffect(() => {
     void refresh();
   }, [tableNumber, refresh]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = mode;
-    window.localStorage.setItem('tf_theme', mode);
-  }, [mode]);
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  const resolvedMode: ResolvedTheme = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
 
   useEffect(() => {
+    document.documentElement.dataset.theme = resolvedMode;
+    window.localStorage.setItem('tf_theme', mode);
+  }, [mode, resolvedMode]);
+
+  const brand = snapshot?.restaurant.themePreset;
+  useEffect(() => {
+    if (!brand) return;
+    document.documentElement.dataset.brand = brand;
+    try {
+      window.localStorage.setItem('tf_brand', brand);
+    } catch {
+      // Private mode may block storage; the server preset still applies for this render.
+    }
+  }, [brand]);
+
+  const refreshStrategy = useMemo<RefreshStrategy>(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-    if (url && key) {
+    if (!url || !key) return createPollingRefreshStrategy();
+
+    return createSubscriptionRefreshStrategy('realtime', (onChange) => {
       const client = createClient(url, key, { auth: { persistSession: false } });
       const channel = client
         .channel(`tableflow-${DEMO_RESTAURANT_ID}`)
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'app_states', filter: `restaurant_id=eq.${DEMO_RESTAURANT_ID}` },
-          () => void refresh(),
+          onChange,
         )
         .subscribe();
       return () => {
         void client.removeChannel(channel);
       };
-    }
+    });
+  }, []);
 
-    const interval = window.setInterval(() => void refresh(), 1800);
-    return () => window.clearInterval(interval);
-  }, [refresh]);
+  useEffect(() => refreshStrategy.start(() => void refresh()), [refreshStrategy, refresh]);
 
   const toggleMode = useCallback(() => {
-    setModeState((current) => (current === 'dark' ? 'light' : 'dark'));
+    setModeState((current) => (current === 'light' ? 'dark' : current === 'dark' ? 'system' : 'light'));
   }, []);
 
   const setRole = useCallback((next: Role) => {
@@ -231,6 +267,7 @@ export function SnapshotProvider({ children }: { children: React.ReactNode }) {
       staff,
       tableNumber,
       mode,
+      resolvedMode,
       setMode: setModeState,
       toggleMode,
       setRole,
@@ -239,7 +276,7 @@ export function SnapshotProvider({ children }: { children: React.ReactNode }) {
       signOut,
       mutate,
     }),
-    [snapshot, loading, error, role, staff, tableNumber, mode, toggleMode, setRole, setTableNumber, refresh, signOut, mutate],
+    [snapshot, loading, error, role, staff, tableNumber, mode, resolvedMode, toggleMode, setRole, setTableNumber, refresh, signOut, mutate],
   );
 
   return <SnapshotContext.Provider value={value}>{children}</SnapshotContext.Provider>;

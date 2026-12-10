@@ -73,6 +73,11 @@ export function sanitizeRestaurantSettings(
 
   return {
     taxBps: integer(incoming.taxBps, base.taxBps, 0, 3000),
+    taxBreakup: incoming.taxBreakup === 'igst'
+      ? 'igst'
+      : incoming.taxBreakup === 'cgst_sgst'
+        ? 'cgst_sgst'
+        : base.taxBreakup ?? 'cgst_sgst',
     serviceChargeBps: integer(incoming.serviceChargeBps, base.serviceChargeBps, 0, 3000),
     tippingEnabled: flag(incoming.tippingEnabled, base.tippingEnabled),
     loyaltyEnabled,

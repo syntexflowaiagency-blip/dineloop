@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
+import { getStaffSession } from '@/lib/auth';
 import { DomainError } from '@/lib/domain/rules';
 import { simulatorSignature } from '@/lib/payments/gateway';
 import { processPaymentWebhook } from '@/lib/payments/process';
 import { errorResponse } from '@/lib/server/respond';
+import { assertGuestPaymentTargetScope, customerScopeFromRequest } from '@/lib/server/scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +29,10 @@ export async function POST(request: Request) {
 
     const adapter = await getAdapter();
     const snapshot = await adapter.getSnapshot();
+    const staff = await getStaffSession(request);
+    if (!staff) {
+      assertGuestPaymentTargetScope({ intentId: body.intentId }, snapshot, customerScopeFromRequest(request).guestToken);
+    }
     if (snapshot.restaurant.settings.payments.provider !== 'local_simulator') {
       throw new DomainError('CONFLICT', 'The local simulator is not the configured payment provider.', 409);
     }

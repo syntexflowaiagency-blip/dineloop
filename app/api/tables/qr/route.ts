@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { getAdapter } from '@/lib/data';
 import { requireStaff } from '@/lib/auth';
 import { errorResponse } from '@/lib/server/respond';
+import { configuredBaseUrl, isLocalhostUrl, publicBaseUrl } from '@/lib/server/public-url';
+import { safeQrDark } from '@/lib/qr/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +17,9 @@ export async function GET(request: Request) {
     await requireStaff(request, ['owner', 'manager']);
     const adapter = await getAdapter();
     const snapshot = await adapter.getSnapshot();
-    const origin = new URL(request.url).origin;
+    const origin = publicBaseUrl(request.url);
     const tables = [...snapshot.tables].sort((a, b) => a.tableNumber - b.tableNumber);
+    const dark = safeQrDark(snapshot.restaurant.theme.primary);
 
     const items = await Promise.all(
       tables.map(async (table) => {
@@ -26,7 +29,7 @@ export async function GET(request: Request) {
           width: 480,
           margin: 2,
           errorCorrectionLevel: 'M',
-          color: { dark: snapshot.restaurant.theme.primary, light: '#FFFFFF' },
+          color: { dark, light: '#FFFFFF' },
         });
         return {
           tableId: table.id,
@@ -36,6 +39,7 @@ export async function GET(request: Request) {
           url: url.toString(),
           dataUrl,
           pngUrl: `/api/tables/${table.id}/qr`,
+          svgUrl: `/api/tables/${table.id}/qr?format=svg`,
         };
       }),
     );
@@ -44,6 +48,8 @@ export async function GET(request: Request) {
       {
         restaurant: { name: snapshot.restaurant.name, slug: snapshot.restaurant.slug },
         generatedAt: new Date().toISOString(),
+        baseUrlSource: configuredBaseUrl() ? 'environment' : 'request',
+        localhost: isLocalhostUrl(origin),
         items,
       },
       { headers: { 'Cache-Control': 'no-store' } },

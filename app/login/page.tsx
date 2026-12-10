@@ -69,7 +69,7 @@ function LoginContent() {
             </span>
             <div>
               <h1 className="text-lg font-semibold text-ink">Staff sign-in</h1>
-              <p className="text-xs text-muted">TableFlow admin and kitchen</p>
+              <p className="text-xs text-muted">DineLoop admin and kitchen</p>
             </div>
           </div>
 

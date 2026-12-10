@@ -8,7 +8,6 @@ import type {
   NotificationRecord,
   Role,
   Snapshot,
-  StaffRole,
 } from './types';
 
 export interface NotificationInput {
@@ -171,11 +170,11 @@ export function applyRewardExpiry(snapshot: Snapshot, now = Date.now()): boolean
  */
 export function recordLoyaltyVisit(
   snapshot: Snapshot,
-  input: { sessionId: string; orderId: string; customerId?: string | null; guestToken?: string },
+  input: { sessionId: string | null; orderId: string; customerId?: string | null; guestToken?: string },
 ): LoyaltyActivity | null {
   const settings = snapshot.restaurant.settings.loyalty;
   if (!settings.enabled || settings.qualifyingEvent !== 'order_closed') return null;
-  const eventKey = `visit:${input.sessionId}`;
+  const eventKey = input.sessionId ? `visit:${input.sessionId}` : `visit:order:${input.orderId}`;
   if (snapshot.loyaltyActivity.some((entry) => entry.eventKey === eventKey)) return null;
 
   const guestToken = (input.guestToken ?? '').trim();
@@ -279,11 +278,16 @@ export function applyAutomations(snapshot: Snapshot, now = Date.now()): boolean 
       if (shouldDelay && !order.delayed) {
         order.delayed = true;
         changed = true;
-        const table = snapshot.tables.find((entry) => entry.id === order.tableId);
+        const table = order.tableId ? snapshot.tables.find((entry) => entry.id === order.tableId) : null;
+        const label = table
+          ? `Table ${table.label}`
+          : order.fulfilmentMode === 'pickup'
+            ? `Pickup ${order.pickupCode ?? `#${order.orderNumber}`}`
+            : `Counter ${order.pickupCode ?? `#${order.orderNumber}`}`;
         emitNotification(snapshot, {
           event: 'order_delay',
           title: `Order #${order.orderNumber} is delayed`,
-          body: `Table ${table?.label ?? '—'} has passed its ${order.estimatedMinutes} min estimate plus grace period.`,
+          body: `${label} has passed its ${order.estimatedMinutes} min estimate plus grace period.`,
           roles: ['owner', 'manager', 'kitchen'],
           tableId: order.tableId,
           orderId: order.id,

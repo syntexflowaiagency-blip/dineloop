@@ -14,6 +14,48 @@ import { DomainError } from '@/lib/domain/rules';
  */
 
 export type GatewayKind = 'razorpay_sandbox' | 'local_simulator';
+export type RazorpayMode = 'unconfigured' | 'test' | 'live';
+
+export interface RazorpayConfig {
+  mode: RazorpayMode;
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+  liveAllowed: boolean;
+  /** Why the configuration is unusable, if it is. */
+  problem: string;
+}
+
+/**
+ * Reads Razorpay settings without exposing secrets. Live keys are refused
+ * unless `PAYMENTS_ALLOW_LIVE=true`, so a production key pasted by mistake can
+ * never move real money in this build.
+ */
+export function razorpayConfig(env: NodeJS.ProcessEnv = process.env): RazorpayConfig {
+  const keyId = (env.RAZORPAY_KEY_ID ?? '').trim();
+  const keySecret = (env.RAZORPAY_KEY_SECRET ?? '').trim();
+  const webhookSecret = (env.RAZORPAY_WEBHOOK_SECRET ?? '').trim();
+  const liveAllowed = env.PAYMENTS_ALLOW_LIVE === 'true';
+  const mode: RazorpayMode = keyId.startsWith('rzp_live_')
+    ? 'live'
+    : keyId.startsWith('rzp_test_')
+      ? 'test'
+      : 'unconfigured';
+
+  let problem = '';
+  if (mode === 'unconfigured') problem = 'Razorpay keys are missing or do not start with rzp_test_/rzp_live_.';
+  else if (!keySecret) problem = 'RAZORPAY_KEY_SECRET is missing.';
+  else if (mode === 'live' && !liveAllowed) problem = 'Live Razorpay keys require PAYMENTS_ALLOW_LIVE=true.';
+  else if (!webhookSecret) problem = 'RAZORPAY_WEBHOOK_SECRET is required to verify payment events.';
+
+  return { mode, keyId, keySecret, webhookSecret, liveAllowed, problem };
+}
+
+export function assertRazorpayGatewayUsable(config: RazorpayConfig): void {
+  if (config.problem) {
+    throw new DomainError('PAYMENT_CONFIG', config.problem, 503);
+  }
+}
 
 export interface CreateGatewayOrderInput {
   amountPaise: number;
@@ -80,15 +122,10 @@ export const simulatorGateway: PaymentGateway = {
 export const razorpaySandboxGateway: PaymentGateway = {
   kind: 'razorpay_sandbox',
   async createOrder(input) {
-    const keyId = process.env.RAZORPAY_KEY_ID ?? '';
-    const keySecret = process.env.RAZORPAY_KEY_SECRET ?? '';
-    if (!keyId.startsWith('rzp_test_') || !keySecret) {
-      throw new DomainError(
-        'PAYMENT_CONFIG',
-        'Razorpay sandbox is not configured. Add test-mode RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to the server environment.',
-        503,
-      );
-    }
+    const config = razorpayConfig();
+    assertRazorpayGatewayUsable(config);
+    const keyId = config.keyId;
+    const keySecret = config.keySecret;
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 100 || input.amountPaise > 50_000_000) {
       throw new DomainError('VALIDATION_ERROR', 'Amount is outside the Razorpay sandbox limit.', 400);
     }

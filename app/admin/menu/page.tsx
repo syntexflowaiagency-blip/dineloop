@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Copy, PauseCircle, Pencil, PlayCircle, Plus, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Copy, Link2, PauseCircle, Pencil, PlayCircle, Plus, Search, Trash2 } from 'lucide-react';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
-import { EmptyState, Money } from '@/components/shared/ui-bits';
+import { useToast } from '@/components/providers/toast-provider';
+import { EmptyState, Money, PageSkeleton } from '@/components/shared/ui-bits';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
@@ -22,6 +23,7 @@ const IMAGE_PRESETS = [
 
 export default function AdminMenuPage() {
   const { snapshot, mutate, role } = useTableFlow();
+  const { pushToast } = useToast();
   const [tab, setTab] = useState('items');
   const [search, setSearch] = useState('');
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -33,6 +35,10 @@ export default function AdminMenuPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
+  type PairingDraft = { menuItemId: string; recommendedMenuItemId: string; weight: number; source: 'manual' | 'category' | 'cooccurrence' };
+  const [pairDraft, setPairDraft] = useState<PairingDraft[]>([]);
+  const [pairingsReady, setPairingsReady] = useState(false);
+  const [pairBusy, setPairBusy] = useState(false);
 
   const items = useMemo(() => {
     if (!snapshot) return [];
@@ -47,7 +53,20 @@ export default function AdminMenuPage() {
     [snapshot],
   );
 
-  if (!snapshot) return <div className="p-8 text-sm text-muted">Loading menu…</div>;
+  useEffect(() => {
+    if (tab !== 'pairings' || pairingsReady || !snapshot) return;
+    setPairDraft(
+      (snapshot.pairings ?? []).map((pairing) => ({
+        menuItemId: pairing.menuItemId,
+        recommendedMenuItemId: pairing.recommendedMenuItemId,
+        weight: pairing.weight,
+        source: pairing.source,
+      })),
+    );
+    setPairingsReady(true);
+  }, [tab, pairingsReady, snapshot]);
+
+  if (!snapshot) return <PageSkeleton cards={4} />;
 
   const orderingPaused = Boolean(snapshot.restaurant.settings.operations.orderingPaused);
 
@@ -105,8 +124,12 @@ export default function AdminMenuPage() {
     setBusyId(item.id);
     const result = await mutate({ type: 'UPSERT_MENU_ITEM', role, item });
     setBusyId(null);
-    if (result.ok) setEditingItem(null);
-    else setModalError(result.error ?? 'Could not save menu item.');
+    if (result.ok) {
+      setEditingItem(null);
+      pushToast({ tone: 'success', title: `Saved ${item.name}` });
+    } else {
+      setModalError(result.error ?? 'Could not save menu item.');
+    }
   }
 
   async function toggleItem(item: MenuItem) {
@@ -114,7 +137,11 @@ export default function AdminMenuPage() {
     setBusyId(item.id);
     const result = await mutate({ type: 'UPSERT_MENU_ITEM', role, item: { ...item, available: !item.available } });
     setBusyId(null);
-    if (!result.ok) setPageError(result.error ?? 'Could not update availability.');
+    if (result.ok) {
+      pushToast({ tone: 'info', title: `${item.name} ${!item.available ? 'marked available' : 'marked sold out'}` });
+    } else {
+      setPageError(result.error ?? 'Could not update availability.');
+    }
   }
 
   async function deleteItem(item: MenuItem) {
@@ -123,7 +150,11 @@ export default function AdminMenuPage() {
     const result = await mutate({ type: 'DELETE_MENU_ITEM', role, itemId: item.id });
     setBusyId(null);
     setConfirmDelete(null);
-    if (!result.ok) setPageError(result.error ?? 'Could not delete item.');
+    if (result.ok) {
+      pushToast({ tone: 'info', title: `Deleted ${item.name}` });
+    } else {
+      setPageError(result.error ?? 'Could not delete item.');
+    }
   }
 
   async function duplicateItem(item: MenuItem) {
@@ -131,7 +162,11 @@ export default function AdminMenuPage() {
     setBusyId(item.id);
     const result = await mutate({ type: 'DUPLICATE_MENU_ITEM', role, itemId: item.id });
     setBusyId(null);
-    if (!result.ok) setPageError(result.error ?? 'Could not duplicate item.');
+    if (result.ok) {
+      pushToast({ tone: 'success', title: `Duplicated ${item.name}` });
+    } else {
+      setPageError(result.error ?? 'Could not duplicate item.');
+    }
   }
 
   async function setAvailability(itemIds: string[], available: boolean) {
@@ -186,6 +221,29 @@ export default function AdminMenuPage() {
 
   const categoryName = (id: string) => snapshot.categories.find((category) => category.id === id)?.name ?? '—';
 
+  async function savePairings() {
+    setPageError(null);
+    setPairBusy(true);
+    const result = await mutate({ type: 'UPDATE_PAIRINGS', role, pairings: pairDraft });
+    setPairBusy(false);
+    if (result.ok) {
+      setPairingsReady(false);
+      pushToast({ tone: 'success', title: 'Pairings saved', description: 'The recommendation strip now uses these weights.' });
+    } else {
+      setPageError(result.error ?? 'Pairings could not be saved.');
+    }
+  }
+
+  function addPairing() {
+    const first = snapshot!.menuItems.find((item) => item.available);
+    const second = snapshot!.menuItems.find((item) => item.available && item.id !== first?.id);
+    if (!first || !second) return;
+    setPairDraft((current) => [
+      ...current,
+      { menuItemId: first.id, recommendedMenuItemId: second.id, weight: 50, source: 'manual' },
+    ]);
+  }
+
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -219,6 +277,7 @@ export default function AdminMenuPage() {
           <TabsTrigger value="items">Items ({snapshot.menuItems.length})</TabsTrigger>
           <TabsTrigger value="groups">Customization groups ({snapshot.groups.length})</TabsTrigger>
           <TabsTrigger value="categories">Categories ({snapshot.categories.length})</TabsTrigger>
+          <TabsTrigger value="pairings">Pairings ({snapshot.pairings.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="items">
@@ -360,6 +419,84 @@ export default function AdminMenuPage() {
                       <Pencil size={13} /> Edit
                     </Button>
                   </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="pairings">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <p className="max-w-xl text-sm text-muted">
+              “Goes well with” links used by the customer recommendation strip. Manual pairs outrank category and
+              co-occurrence pairs; curated specials in Settings still render first.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={addPairing}><Plus size={16} /> Add pairing</Button>
+              <Button disabled={pairBusy} onClick={() => void savePairings()}>
+                <Link2 size={16} /> {pairBusy ? 'Saving…' : 'Save pairings'}
+              </Button>
+            </div>
+          </div>
+          {pairDraft.length === 0 ? (
+            <EmptyState title="No pairings yet" description="Add a pairing to make the recommendation strip contextual.">
+              <Button onClick={addPairing}>Add pairing</Button>
+            </EmptyState>
+          ) : (
+            <div className="space-y-2">
+              {pairDraft.map((pairing, index) => (
+                <div key={`${pairing.menuItemId}-${pairing.recommendedMenuItemId}-${index}`} className="grid gap-2 rounded-xl border border-line bg-card p-3 sm:grid-cols-[1fr_1fr_auto_auto_auto] sm:items-end">
+                  <label className="text-xs text-muted">
+                    If they add
+                    <select
+                      className="tf-input mt-1"
+                      value={pairing.menuItemId}
+                      onChange={(event) => setPairDraft((current) => current.map((entry, i) => i === index ? { ...entry, menuItemId: event.target.value } : entry))}
+                    >
+                      {snapshot.menuItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs text-muted">
+                    Suggest
+                    <select
+                      className="tf-input mt-1"
+                      value={pairing.recommendedMenuItemId}
+                      onChange={(event) => setPairDraft((current) => current.map((entry, i) => i === index ? { ...entry, recommendedMenuItemId: event.target.value } : entry))}
+                    >
+                      {snapshot.menuItems.filter((item) => item.id !== pairing.menuItemId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs text-muted">
+                    Weight
+                    <Input
+                      type="number"
+                      min={1}
+                      max={100}
+                      className="mt-1 w-20"
+                      value={pairing.weight}
+                      onChange={(event) => setPairDraft((current) => current.map((entry, i) => i === index ? { ...entry, weight: Number(event.target.value) } : entry))}
+                    />
+                  </label>
+                  <label className="text-xs text-muted">
+                    Source
+                    <select
+                      className="tf-input mt-1"
+                      value={pairing.source}
+                      onChange={(event) => setPairDraft((current) => current.map((entry, i) => i === index ? { ...entry, source: event.target.value as PairingDraft['source'] } : entry))}
+                    >
+                      <option value="manual">Manual</option>
+                      <option value="category">Category</option>
+                      <option value="cooccurrence">Co-occurrence</option>
+                    </select>
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Remove pairing"
+                    onClick={() => setPairDraft((current) => current.filter((_, i) => i !== index))}
+                  >
+                    <Trash2 size={14} />
+                  </Button>
                 </div>
               ))}
             </div>

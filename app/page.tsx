@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
+import { useToast } from '@/components/providers/toast-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { Role } from '@/lib/domain/types';
@@ -34,48 +35,58 @@ const roles: Array<{
 
 export default function DemoEntryPage() {
   const { snapshot, role, setRole, setTableNumber, tableNumber, mutate, staff } = useTableFlow();
+  const { pushToast } = useToast();
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
-  const menuHref = snapshot ? `/menu/${snapshot.restaurant.slug}?table=${tableNumber}` : '/menu/olive-kitchen?table=7';
+  const menuHref = snapshot
+    ? snapshot.restaurant.fulfilmentModes.includes('table')
+      ? `/menu/${snapshot.restaurant.slug}?table=${tableNumber}`
+      : `/menu/${snapshot.restaurant.slug}?mode=${snapshot.restaurant.fulfilmentModes[0] ?? 'counter'}`
+    : '/menu/olive-kitchen?table=7';
 
   return (
     <main className="min-h-screen bg-surface">
-      <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-14">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-12">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl bg-forest text-base font-bold tracking-widest text-white">
+            <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-forest text-base font-bold tracking-widest text-white shadow-card">
               {snapshot?.restaurant.logoUrl ? (
                 <img src={snapshot.restaurant.logoUrl} alt={`${snapshot.restaurant.name} logo`} className="h-full w-full object-contain p-1" />
-              ) : (snapshot?.restaurant.logoText ?? 'TF').slice(0, 3)}
+              ) : (snapshot?.restaurant.logoText ?? 'DL').slice(0, 3)}
             </div>
             <div>
-              <div className="text-lg font-bold tracking-tight">{snapshot?.restaurant.name ?? 'TableFlow'}</div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-bold tracking-tight text-ink">{snapshot?.restaurant.name ?? 'DineLoop'}</span>
+                <span className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-forestText">
+                  DineLoop
+                </span>
+              </div>
               <div className="text-xs text-muted">{snapshot?.restaurant.tagline ?? 'Restaurant table service'}</div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-line bg-card px-3 py-2 text-xs font-semibold text-muted">
-              Demo environment · {snapshot?.adapter === 'supabase' ? 'Supabase connected' : 'Local demo data'}
+            <span className="rounded-full border border-line bg-card px-3 py-1.5 text-xs font-semibold text-muted">
+              {snapshot?.adapter === 'supabase' ? 'Supabase connected' : 'Local demo store'}
             </span>
             <ThemeToggle compact />
-            <Link href="/setup" className="tf-btn-secondary px-3 py-2 text-xs"><Palette size={14} /> Café setup</Link>
+            <Link href="/setup" className="tf-btn-secondary min-h-9 px-3 py-1.5 text-xs"><Palette size={14} /> Venue setup</Link>
           </div>
         </div>
 
-        <section className="mt-14 max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-forestText">
-            <QrCode size={14} /> Table ordering, connected end to end
+        <section className="mt-10 max-w-3xl animate-fade-in">
+          <div className="inline-flex items-center gap-2 rounded-full border border-forest/20 bg-accent/80 px-3 py-1.5 text-xs font-semibold text-forestText">
+            <QrCode size={14} /> DineLoop · QR Ordering &amp; Live Floor Operations
           </div>
-          <h1 className="mt-5 text-4xl font-semibold leading-tight tracking-tight text-ink md:text-5xl">
-            One order. Three views. One calm operation.
+          <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl md:text-5xl">
+            One order. Three views. Calm restaurant operations.
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted md:text-lg">
-            Explore TableFlow as a guest at {snapshot?.restaurant.name ?? 'the café'}, then watch the same order move through
-            kitchen and management. Payments and role switching are simulated for this demo.
+            Experience {snapshot?.restaurant.name ?? 'DineLoop'} from a guest table QR code, coordinate prep on the live
+            kitchen display, and settle bills or loyalty rewards from Admin.
           </p>
         </section>
 
-        <section className="mt-10 grid gap-4 sm:grid-cols-3">
+        <section className="mt-9 grid gap-4 sm:grid-cols-3">
           {roles.map((item) => {
             const Icon = item.icon;
             return (
@@ -83,9 +94,9 @@ export default function DemoEntryPage() {
                 key={item.role}
                 href={item.role === 'customer' ? menuHref : item.href}
                 onClick={() => { if (item.role === 'customer') setRole('customer'); }}
-                className="group rounded-card border border-line bg-card p-5 shadow-card transition-colors hover:border-forest/30 hover:bg-card"
+                className="group rounded-card border border-line bg-card p-5 shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:border-forest/40 hover:shadow-elevated"
               >
-                <div className={`mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${item.accent}`}>
+                <div className={`mb-4 flex h-11 w-11 items-center justify-center rounded-xl ${item.accent}`}>
                   <Icon size={20} />
                 </div>
                 <h2 className="text-base font-semibold text-ink">{item.title}</h2>
@@ -150,11 +161,13 @@ export default function DemoEntryPage() {
                   disabled={resetBusy}
                   onClick={async () => {
                     setResetBusy(true);
-                    await mutate({ type: 'RESET' });
+                    const result = await mutate({ type: 'RESET' });
                     setRole('customer');
                     setTableNumber(7);
                     setResetBusy(false);
                     setConfirmReset(false);
+                    if (result.ok) pushToast({ tone: 'success', title: 'Demo data restored', description: 'Seed restaurant state is active again.' });
+                    else pushToast({ tone: 'error', title: 'Reset failed', description: result.error ?? 'Could not reset demo data.' });
                   }}
                 >
                   {resetBusy ? 'Resetting…' : 'Confirm reset'}

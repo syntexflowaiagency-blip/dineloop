@@ -1,5 +1,17 @@
 # TableFlow — Test Results & Verification Checklist
 
+## 2026-12-10 Recovery Verification
+
+| Command | Result | Scope |
+|---|---|---|
+| `npm run typecheck` | **Pass** | 0 TypeScript errors |
+| `npm run lint` | **Pass** | 0 errors, 6 warnings (ratified baseline) |
+| `npm test` | **82/82 pass** | 82 API/domain tests, 47.474s |
+| `npm run build` | **Pass** | 17 static pages and all dynamic routes compiled |
+| `npm run test:e2e` | **3/3 pass** | Responsive layout, full restaurant lifecycle, bakery pickup/preorder lifecycle |
+
+The previously failing recommendation authorization test now passes. The complete Playwright suite includes the previously red bakery pickup/preorder workflow and it now places the standalone preorder and completes the pickup lifecycle.
+
 Date: 2026-12-08 (integrated lifecycle extensions; previous run 2026-12-07)
 Environment: Local Node/Next.js 15 dev & production build on Windows (`LocalDemoAdapter`, `data/demo-store.json`, file-backed staff accounts and sessions).
 

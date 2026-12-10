@@ -242,7 +242,6 @@ export function priceCartLine(
     .map((id) => groups.find((group) => group.id === id))
     .filter((group): group is CustomizationGroup => Boolean(group));
 
-  const selectedIds = new Set(line.options.map((option) => option.optionId));
   const optionLabels: string[] = [];
   let modifierPaise = 0;
 
@@ -350,6 +349,26 @@ export function payableSessionOrders(snapshot: Snapshot, sessionId: string) {
   );
 }
 
+/**
+ * Payable check for an independent non-table order (counter / pickup / preorder).
+ * Table orders must always settle through `payableSessionOrders`.
+ */
+export function payableOrderForDirectBill(snapshot: Snapshot, orderId: string): Order[] {
+  const reserved = new Set(
+    snapshot.paymentIntents
+      .filter((intent) => ['created', 'pending', 'succeeded'].includes(intent.status))
+      .flatMap((intent) => intent.orderIds),
+  );
+  const order = snapshot.orders.find((entry) => entry.id === orderId);
+  if (!order || order.status === 'cancelled' || order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') {
+    return [];
+  }
+  if (reserved.has(order.id) || order.paymentStatus === 'cash_pending' || order.paymentStatus === 'pending') {
+    return [];
+  }
+  return [order];
+}
+
 export interface SessionBillItem {
   name: string;
   quantity: number;
@@ -394,31 +413,35 @@ export interface SessionBillPreview {
   orders: SessionBillOrder[];
 }
 
-export function sessionBill(snapshot: Snapshot, sessionId: string): SessionBillPreview {
-  const sessionOrders = snapshot.orders.filter(
-    (order) => order.sessionId === sessionId && order.status !== 'cancelled',
+export function buildBillPreview(
+  snapshot: Snapshot,
+  billKey: string,
+  targetOrders: Order[],
+): SessionBillPreview {
+  const activeOrders = targetOrders.filter((order) => order.status !== 'cancelled');
+  const outstanding = activeOrders.filter(
+    (order) => order.paymentStatus !== 'paid' && order.paymentStatus !== 'refunded',
   );
-  const outstanding = outstandingSessionOrders(snapshot, sessionId);
   const paidPaise = snapshot.payments
     .filter(
       (payment) =>
         payment.status === 'succeeded' &&
-        sessionOrders.some((order) => order.id === payment.orderId),
+        activeOrders.some((order) => order.id === payment.orderId || (Boolean(order.sessionId) && payment.sessionId === order.sessionId)),
     )
     .reduce((sum, payment) => sum + payment.amountPaise, 0);
 
   return {
-    sessionId,
+    sessionId: billKey,
     orderIds: outstanding.map((order) => order.id),
     orderNumbers: outstanding.map((order) => order.orderNumber),
     amountPaise: outstanding.reduce((sum, order) => sum + order.totalPaise, 0),
     paidPaise,
-    totalPaise: sessionOrders.reduce((sum, order) => sum + order.totalPaise, 0),
-    subtotalPaise: sessionOrders.reduce((sum, order) => sum + order.subtotalPaise, 0),
-    taxPaise: sessionOrders.reduce((sum, order) => sum + order.taxPaise, 0),
-    serviceChargePaise: sessionOrders.reduce((sum, order) => sum + order.serviceChargePaise, 0),
+    totalPaise: activeOrders.reduce((sum, order) => sum + order.totalPaise, 0),
+    subtotalPaise: activeOrders.reduce((sum, order) => sum + order.subtotalPaise, 0),
+    taxPaise: activeOrders.reduce((sum, order) => sum + order.taxPaise, 0),
+    serviceChargePaise: activeOrders.reduce((sum, order) => sum + order.serviceChargePaise, 0),
     discountPaise: 0,
-    orders: sessionOrders
+    orders: activeOrders
       .slice()
       .sort((a, b) => a.orderNumber - b.orderNumber)
       .map((order) => ({
@@ -446,4 +469,17 @@ export function sessionBill(snapshot: Snapshot, sessionId: string): SessionBillP
         })),
       })),
   };
+}
+
+export function sessionBill(snapshot: Snapshot, sessionId: string): SessionBillPreview {
+  const sessionOrders = snapshot.orders.filter(
+    (order) => order.sessionId === sessionId && order.status !== 'cancelled',
+  );
+  return buildBillPreview(snapshot, sessionId, sessionOrders);
+}
+
+/** Authoritative read-only bill preview for standalone counter or pickup orders. */
+export function orderBill(snapshot: Snapshot, orderId: string): SessionBillPreview {
+  const order = snapshot.orders.find((entry) => entry.id === orderId);
+  return buildBillPreview(snapshot, order?.sessionId ?? orderId, order ? [order] : []);
 }

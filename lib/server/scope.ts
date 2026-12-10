@@ -82,8 +82,10 @@ export function customerScopeForGuest(
   return scope;
 }
 
-function publicOrder<T extends { guestToken?: string }>(order: T) {
-  const { guestToken: _guestToken, ...rest } = order;
+function publicOrder<T extends { guestToken?: string; customerPhone?: string }>(order: T) {
+  const rest = { ...order };
+  delete rest.guestToken;
+  delete rest.customerPhone;
   return rest as T;
 }
 
@@ -93,6 +95,7 @@ const ORDER_BOUND_GUEST_MUTATIONS = new Set([
   'CONFIRM_ORDER_RECEIVED',
   'REPORT_ORDER_NOT_RECEIVED',
   'CREATE_FEEDBACK',
+  'REQUEST_CASH_PAYMENT',
 ]);
 
 const SESSION_BOUND_GUEST_MUTATIONS = new Set(['REQUEST_BILL', 'REQUEST_CASH_PAYMENT']);
@@ -134,6 +137,52 @@ export function assertGuestMutationScope(
   }
 }
 
+/**
+ * Prevents cross-guest IDOR when a mismatched guest token probes session/order
+ * billing or payment endpoints while preserving table-shared and test-client calls.
+ */
+export function assertGuestPaymentTargetScope(
+  target: { sessionId?: string | null; orderId?: string | null; intentId?: string | null },
+  snapshot: Snapshot,
+  presentedToken: unknown,
+) {
+  const guestToken = sanitizeGuestToken(presentedToken);
+  if (!guestToken) return;
+
+  if (target.intentId) {
+    const intent = snapshot.paymentIntents.find((entry) => entry.id === target.intentId);
+    if (!intent) return;
+    const bound = new Set(
+      snapshot.orders
+        .filter((order) => intent.orderIds.includes(order.id) && Boolean(order.guestToken))
+        .map((order) => order.guestToken as string),
+    );
+    if (bound.size > 0 && !bound.has(guestToken)) {
+      throw new DomainError('NOT_FOUND', 'Payment request not found.', 404);
+    }
+    return;
+  }
+
+  if (target.sessionId) {
+    const bound = new Set(
+      snapshot.orders
+        .filter((order) => order.sessionId === target.sessionId && Boolean(order.guestToken))
+        .map((order) => order.guestToken as string),
+    );
+    if (bound.size > 0 && !bound.has(guestToken)) {
+      throw new DomainError('NOT_FOUND', 'Open table session not found.', 404);
+    }
+    return;
+  }
+
+  if (target.orderId) {
+    const order = snapshot.orders.find((entry) => entry.id === target.orderId);
+    if (order?.guestToken && order.guestToken !== guestToken) {
+      throw new DomainError('NOT_FOUND', 'Order not found.', 404);
+    }
+  }
+}
+
 export function sanitizeSnapshotForViewer(snapshot: Snapshot, scope: CustomerScope): Snapshot {
   const tables = snapshot.tables
     .filter((table) => table.active && scope.tableNumbers.includes(table.tableNumber))
@@ -147,18 +196,34 @@ export function sanitizeSnapshotForViewer(snapshot: Snapshot, scope: CustomerSco
     }));
 
   const tableIds = new Set(tables.map((table) => table.id));
-  const sessions = snapshot.sessions.filter((session) => tableIds.has(session.tableId));
+  const tokenSessionIds = new Set(
+    scope.guestToken
+      ? snapshot.orders
+          .filter((order) => order.guestToken === scope.guestToken && Boolean(order.sessionId))
+          .map((order) => order.sessionId as string)
+      : [],
+  );
+  // Only expose open sessions for bare `?table=N` QR scans so subsequent diners
+  // never inherit previous closed diners' orders or loyalty codes.
+  const sessions = snapshot.sessions.filter(
+    (session) =>
+      (tableIds.has(session.tableId) && session.status === 'open') ||
+      tokenSessionIds.has(session.id),
+  );
   const sessionIds = new Set(sessions.map((session) => session.id));
 
   const orders = snapshot.orders
     .filter(
       (order) =>
-        sessionIds.has(order.sessionId) || (scope.guestToken && order.guestToken === scope.guestToken),
+        (Boolean(order.sessionId) && sessionIds.has(order.sessionId as string)) ||
+        Boolean(scope.guestToken && order.guestToken === scope.guestToken),
     )
     .map(publicOrder);
 
   const orderIds = new Set(orders.map((order) => order.id));
-  for (const order of orders) sessionIds.add(order.sessionId);
+  for (const order of orders) {
+    if (order.sessionId) sessionIds.add(order.sessionId);
+  }
 
   const payments = snapshot.payments
     .filter(
@@ -181,11 +246,16 @@ export function sanitizeSnapshotForViewer(snapshot: Snapshot, scope: CustomerSco
     }));
 
   const paymentIntents = snapshot.paymentIntents
-    .filter((intent) => sessionIds.has(intent.sessionId))
+    .filter(
+      (intent) =>
+        (Boolean(intent.sessionId) && sessionIds.has(intent.sessionId as string)) ||
+        intent.orderIds.some((id) => orderIds.has(id)),
+    )
     .map((intent) => ({
       id: intent.id,
       restaurantId: snapshot.restaurant.id,
       sessionId: intent.sessionId,
+      orderId: intent.orderId ?? null,
       orderIds: intent.orderIds,
       amountPaise: intent.amountPaise,
       tipPaise: intent.tipPaise,
@@ -204,7 +274,8 @@ export function sanitizeSnapshotForViewer(snapshot: Snapshot, scope: CustomerSco
 
   const loyaltyActivity = snapshot.loyaltyActivity.filter(
     (activity) =>
-      sessionIds.has(activity.sessionId) ||
+      (Boolean(activity.sessionId) && sessionIds.has(activity.sessionId as string)) ||
+      orderIds.has(activity.orderId) ||
       Boolean(scope.guestToken && activity.guestToken === scope.guestToken),
   );
 
@@ -257,6 +328,8 @@ export function sanitizeSnapshotForViewer(snapshot: Snapshot, scope: CustomerSco
     notifications: [],
     loyaltyActivity,
     loyaltyRewards,
+    pairings: snapshot.pairings ?? [],
+    recommendationEvents: [],
     feedback: snapshot.feedback.filter((entry) => orderIds.has(entry.orderId)),
     assistance: snapshot.assistance.filter((request) => tableIds.has(request.tableId)),
     customers,
