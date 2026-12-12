@@ -1,0 +1,322 @@
+npm notice run tableflow@0.1.0 npx
+npm notice run playwright test -g bakery preorder
+2026-12-10T08:53:18.763Z pw:webserver HTTP GET: http://127.0.0.1:3105/api/state
+2026-12-10T08:53:18.773Z pw:webserver Error while checking if http://127.0.0.1:3105/api/state is available: connect ECONNREFUSED 127.0.0.1:3105
+2026-12-10T08:53:18.773Z pw:webserver Starting WebServer process npm run dev -- -p 3105...
+2026-12-10T08:53:18.787Z pw:webserver Process started
+2026-12-10T08:53:18.787Z pw:webserver Waiting for availability...
+2026-12-10T08:53:18.787Z pw:webserver HTTP GET: http://127.0.0.1:3105/api/state
+2026-12-10T08:53:18.790Z pw:webserver Error while checking if http://127.0.0.1:3105/api/state is available: connect ECONNREFUSED 127.0.0.1:3105
+2026-12-10T08:53:18.790Z pw:webserver Waiting 100ms
+2026-12-10T08:53:18.901Z pw:webserver HTTP GET: http://127.0.0.1:3105/api/state
+2026-12-10T08:53:18.903Z pw:webserver Error while checking if http://127.0.0.1:3105/api/state is available: connect ECONNREFUSED 127.0.0.1:3105
+2026-12-10T08:53:18.903Z pw:webserver Waiting 250ms
+2026-12-10T08:53:19.160Z pw:webserver HTTP GET: http://127.0.0.1:3105/api/state
+2026-12-10T08:53:19.162Z pw:webserver Error while checking if http://127.0.0.1:3105/api/state is available: connect ECONNREFUSED 127.0.0.1:3105
+2026-12-10T08:53:19.162Z pw:webserver Waiting 500ms
+[WebServer] npm notice run tableflow@0.1.0 dev
+[WebServer] npm notice run next dev -p 3105
+2026-12-10T08:53:19.663Z pw:webserver HTTP GET: http://127.0.0.1:3105/api/state
+2026-12-10T08:53:19.666Z pw:webserver Error while checking if http://127.0.0.1:3105/api/state is available: connect ECONNREFUSED 127.0.0.1:3105
+2026-12-10T08:53:19.666Z pw:webserver Waiting 1000ms
+[WebServer]    Γû▓ Next.js 15.5.29
+[WebServer]    - Local:        http://localhost:3105
+[WebServer]    - Network:      http://192.168.18.6:3105
+[WebServer] 
+[WebServer]  Γ£ô Starting...
+2026-12-10T08:53:20.681Z pw:webserver HTTP GET: http://127.0.0.1:3105/api/state
+[WebServer]  Γ£ô Ready in 2.5s
+[WebServer]  Γùï Compiling /api/state ...
+[WebServer]  Γ£ô Compiled /api/state in 929ms (381 modules)
+2026-12-10T08:53:24.159Z pw:webserver HTTP Status: 200
+2026-12-10T08:53:24.159Z pw:webserver WebServer available
+[WebServer]  GET /api/state 200 in 1334ms
+
+Running 1 test using 1 worker
+
+[WebServer]  Γùï Compiling /login ...
+[WebServer]  Γ£ô Compiled /login in 2.1s (836 modules)
+[WebServer]  GET /login?next=%2Fadmin%2Fsettings 200 in 3598ms
+[WebServer]  ΓÜá Cross origin request detected from 127.0.0.1 to /_next/* resource. In a future major version of Next.js, you will need to explicitly configure "allowedDevOrigins" in next.config to allow this.
+[WebServer] Read more: https://nextjs.org/docs/app/api-reference/config/next-config-js/allowedDevOrigins
+[WebServer]  Γùï Compiling /api/auth/session ...
+[WebServer]  Γ£ô Compiled /api/auth/session in 2.9s (838 modules)
+[WebServer]  GET /api/auth/session 200 in 3402ms
+[WebServer]  GET /api/auth/session 200 in 3384ms
+[WebServer]  GET /api/auth/session 200 in 3316ms
+[WebServer]  GET /api/state?table=7 200 in 3436ms
+[WebServer]  GET /api/state?table=7 200 in 3457ms
+[WebServer]  GET /api/state?table=7 200 in 3493ms
+[WebServer]  Γùï Compiling /api/auth/login ...
+[WebServer]  Γ£ô Compiled /api/auth/login in 1583ms (840 modules)
+[WebServer]  GET /api/state?table=7 200 in 1965ms
+[WebServer]  GET /api/state?table=7 200 in 2107ms
+[WebServer]  POST /api/auth/login 200 in 2309ms
+[WebServer]  GET /api/state?table=7 200 in 343ms
+[WebServer]  Γùï Compiling /admin/settings ...
+[WebServer]  Γ£ô Compiled /admin/settings in 7.9s (1021 modules)
+[WebServer]  GET /api/state?table=7 200 in 5133ms
+[WebServer]  GET /api/state?table=7 200 in 3599ms
+[WebServer]  GET /api/state?table=7 200 in 1868ms
+[WebServer]  GET /admin/settings 200 in 8626ms
+[WebServer]  GET /api/state?table=7 200 in 7303ms
+[WebServer]  GET /api/state?table=7 200 in 170ms
+[WebServer]  GET /admin/settings 200 in 198ms
+[WebServer]  GET /api/auth/session 200 in 144ms
+[WebServer]  GET /api/auth/session 200 in 212ms
+[WebServer]  GET /api/auth/session 200 in 214ms
+[WebServer]  GET /api/state?table=7 200 in 223ms
+[WebServer]  Γùï Compiling /api/mutations ...
+[WebServer]  Γ£ô Compiled /api/mutations in 2.9s (1024 modules)
+[WebServer]  GET /api/state?table=7 200 in 437ms
+[WebServer]  GET /api/state?table=7 200 in 2072ms
+[WebServer]  POST /api/mutations 200 in 3189ms
+[WebServer]  Γùï Compiling /menu/[restaurantSlug] ...
+[WebServer]  Γ£ô Compiled /menu/[restaurantSlug] in 3.7s (1109 modules)
+[WebServer]  GET /api/state?table=7 200 in 1670ms
+[WebServer]  GET /api/state?table=7 200 in 3510ms
+[WebServer]  GET /api/state?table=7 200 in 197ms
+[WebServer]  GET /api/state?table=7 200 in 39ms
+[WebServer]  GET /menu/olive-kitchen?mode=pickup 200 in 7940ms
+[WebServer]  GET /api/state?table=7 200 in 190ms
+[WebServer]  GET /api/auth/session 200 in 137ms
+[WebServer]  GET /api/auth/session 200 in 235ms
+[WebServer]  GET /api/state?table=7 200 in 248ms
+[WebServer]  GET /api/state?table=7 200 in 248ms
+[WebServer]  GET /api/state?table=7 200 in 252ms
+[WebServer]  GET /api/state?table=7 200 in 278ms
+[WebServer]  POST /api/mutations 200 in 467ms
+[WebServer]  Γùï Compiling /api/wifi ...
+[WebServer]  Γ£ô Compiled /cart in 3.6s (1111 modules)
+[WebServer]  Γ£ô Compiled in 4s (435 modules)
+[WebServer]  GET /api/state?table=7 200 in 6104ms
+[WebServer]  GET /api/state?table=7 200 in 4047ms
+[WebServer]  GET /api/state?table=7 200 in 7300ms
+[WebServer]  GET /api/wifi?table=7 200 in 9237ms
+[WebServer]  GET /api/wifi?table=7 200 in 9218ms
+[WebServer]  GET /api/state?table=7 200 in 8268ms
+[WebServer]  ΓÜá Fast Refresh had to perform a full reload. Read more: https://nextjs.org/docs/messages/fast-refresh-reload
+[WebServer]  GET /api/state?table=7 200 in 7212ms
+[WebServer]  GET /api/state?table=7 200 in 5220ms
+[WebServer]  GET /api/state?table=7 200 in 3836ms
+[WebServer]  GET /cart?mode=pickup 200 in 7619ms
+[WebServer]  GET /api/state?table=7 200 in 1507ms
+[WebServer]  GET /api/state?table=7 200 in 468ms
+[WebServer]  GET /api/state?table=7 200 in 72ms
+[WebServer]  GET /api/auth/session 200 in 367ms
+[WebServer]  GET /api/auth/session 200 in 539ms
+[WebServer]  GET /api/state?table=7 200 in 614ms
+[WebServer]  GET /api/state?table=7 200 in 579ms
+[WebServer]  GET /api/state?table=7 200 in 592ms
+[WebServer]  POST /api/mutations 200 in 332ms
+[WebServer]  GET /api/state?table=7 200 in 188ms
+[WebServer]  POST /api/mutations 200 in 210ms
+[WebServer]  GET /api/state?table=7 200 in 299ms
+[WebServer]  Γùï Compiling /orders/[orderId] ...
+[WebServer]  Γ£ô Compiled /orders/[orderId] in 5s (1147 modules)
+[WebServer]  GET /api/state?table=7 200 in 3761ms
+[WebServer]  GET /api/state?table=7 200 in 2103ms
+[WebServer]  GET /api/state?table=7 200 in 3066ms
+[WebServer]  GET /api/state?table=7 200 in 994ms
+[WebServer]  GET /api/state?table=7 200 in 4966ms
+[WebServer]  GET /api/state?table=7 200 in 234ms
+[WebServer]  GET /api/state?table=7 200 in 44ms
+[WebServer]  GET /api/state?table=7 200 in 62ms
+[WebServer]  GET /orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057?mode=pickup&placed=1 200 in 7685ms
+[WebServer]  GET /api/state?table=7 200 in 64ms
+[WebServer]  GET /api/auth/session 200 in 448ms
+[WebServer]  Γùï Compiling /api/orders/[id]/bill ...
+[WebServer]  Γ£ô Compiled /api/orders/[id]/bill in 2.6s (1149 modules)
+[WebServer]  GET /api/state?table=7 200 in 3040ms
+[WebServer]  GET /api/state?table=7 200 in 2462ms
+[WebServer]  GET /api/state?table=7 200 in 672ms
+[WebServer]  GET /api/state?table=7 200 in 2500ms
+[WebServer]  GET /login?next=%2Fkitchen 200 in 4022ms
+[WebServer]  GET /api/state?table=7 200 in 716ms
+[WebServer]  GET /api/state?table=7 200 in 507ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 5224ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 5205ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 5203ms
+[WebServer]  GET /api/state?table=7 200 in 118ms
+[WebServer]  GET /api/state?table=7 200 in 139ms
+[WebServer]  GET /api/auth/session 200 in 261ms
+[WebServer]  GET /api/auth/session 200 in 625ms
+[WebServer]  GET /api/state?table=7 200 in 689ms
+[WebServer]  GET /api/state?table=7 200 in 672ms
+[WebServer]  GET /api/state?table=7 200 in 691ms
+[WebServer]  GET /api/auth/session 200 in 712ms
+[WebServer]  GET /api/state?table=7 200 in 701ms
+[WebServer]  POST /api/auth/login 200 in 468ms
+[WebServer]  GET /api/state?table=7 200 in 218ms
+[WebServer]  Γùï Compiling /kitchen ...
+[WebServer]  Γ£ô Compiled /kitchen in 8.1s (1170 modules)
+[WebServer]  GET /api/state?table=7 200 in 7197ms
+[WebServer]  GET /api/state?table=7 200 in 4871ms
+[WebServer]  GET /api/state?table=7 200 in 3475ms
+[WebServer]  GET /api/state?table=7 200 in 1583ms
+[WebServer]  GET /api/state?table=7 200 in 8415ms
+[WebServer]  GET /api/state?table=7 200 in 6588ms
+[WebServer]  GET /api/state?table=7 200 in 6456ms
+[WebServer]  GET /kitchen 200 in 9238ms
+[WebServer]  GET /api/state?table=7 200 in 4954ms
+[WebServer]  GET /api/state?table=7 200 in 4038ms
+[WebServer]  GET /api/state?table=7 200 in 406ms
+[WebServer]  GET /api/state?table=7 200 in 2750ms
+[WebServer]  GET /api/state?table=7 200 in 2741ms
+[WebServer]  GET /api/state?table=7 200 in 1418ms
+[WebServer]  GET /api/state?table=7 200 in 8733ms
+[WebServer]  GET /api/state?table=7 200 in 1476ms
+[WebServer]  GET /kitchen 200 in 408ms
+[WebServer]  GET /api/state?table=7 200 in 63ms
+[WebServer]  GET /api/state?table=7 200 in 453ms
+[WebServer]  GET /api/auth/session 200 in 481ms
+[WebServer]  GET /api/auth/session 200 in 472ms
+[WebServer]  GET /api/auth/session 200 in 438ms
+[WebServer]  GET /api/state?table=7 200 in 477ms
+[WebServer]  GET /api/state?table=7 200 in 40ms
+[WebServer]  POST /api/mutations 200 in 102ms
+[WebServer]  POST /api/mutations 200 in 282ms
+[WebServer]  GET /api/state?table=7 200 in 223ms
+[WebServer]  GET /api/state?table=7 200 in 121ms
+[WebServer]  GET /api/state?table=7 200 in 34ms
+[WebServer]  POST /api/mutations 200 in 364ms
+[WebServer]  Γùï Compiling /bill/[orderId] ...
+[WebServer]  Γ£ô Compiled /bill/[orderId] in 9s (1193 modules)
+[WebServer]  GET /api/state?table=7 200 in 8599ms
+[WebServer]  GET /api/state?table=7 200 in 6447ms
+[WebServer]  GET /api/state?table=7 200 in 4158ms
+[WebServer]  GET /api/state?table=7 200 in 2573ms
+[WebServer]  GET /api/state?table=7 200 in 1401ms
+[WebServer]  GET /api/state?table=7 200 in 9625ms
+[WebServer]  GET /api/state?table=7 200 in 7689ms
+[WebServer]  GET /api/state?table=7 200 in 7684ms
+[WebServer]  GET /api/state?table=7 200 in 6019ms
+[WebServer]  GET /api/state?table=7 200 in 6005ms
+[WebServer]  GET /api/state?table=7 200 in 3979ms
+[WebServer]  GET /api/state?table=7 200 in 3923ms
+[WebServer]  GET /api/state?table=7 200 in 2599ms
+[WebServer]  GET /api/state?table=7 200 in 1827ms
+[WebServer]  GET /api/state?table=7 200 in 9854ms
+[WebServer]  GET /api/state?table=7 200 in 834ms
+[WebServer]  GET /api/state?table=7 200 in 272ms
+[WebServer]  GET /api/state?table=7 200 in 459ms
+[WebServer]  GET /api/state?table=7 200 in 49ms
+[WebServer]  GET /api/state?table=7 200 in 76ms
+[WebServer]  GET /api/state?table=7 200 in 95ms
+[WebServer]  GET /api/state?table=7 200 in 64ms
+[WebServer]  GET /bill/order_8c9f305e-542c-44c7-b066-bd818e1c2057?mode=pickup 200 in 14035ms
+[WebServer]  GET /api/state?table=7 200 in 90ms
+[WebServer]  GET /api/state?table=7 200 in 99ms
+[WebServer]  GET /api/state?table=7 200 in 76ms
+[WebServer]  GET /api/state?table=7 200 in 102ms
+[WebServer]  GET /api/auth/session 200 in 113ms
+[WebServer]  GET /api/auth/session 200 in 219ms
+[WebServer]  GET /api/state?table=7 200 in 377ms
+[WebServer]  GET /api/state?table=7 200 in 384ms
+[WebServer]  GET /api/state?table=7 200 in 403ms
+[WebServer]  GET /api/state?table=7 200 in 674ms
+[WebServer]  GET /api/state?table=7 200 in 743ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 467ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 433ms
+[WebServer]  Γùï Compiling /api/payments/intent ...
+[WebServer]  Γ£ô Compiled /api/payments/intent in 8.3s (1196 modules)
+[WebServer]  GET /api/state?table=7 200 in 6028ms
+[WebServer]  GET /api/state?table=7 200 in 3985ms
+[WebServer]  GET /api/state?table=7 200 in 2334ms
+[WebServer]  GET /api/state?table=7 200 in 717ms
+[WebServer]  GET /api/state?table=7 200 in 7974ms
+[WebServer]  GET /api/state?table=7 200 in 7979ms
+[WebServer]  GET /api/state?table=7 200 in 7961ms
+[WebServer]  POST /api/payments/intent 200 in 9302ms
+[WebServer]  GET /api/state?table=7 200 in 6321ms
+[WebServer]  GET /api/state?table=7 200 in 5599ms
+[WebServer]  GET /api/state?table=7 200 in 4215ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 222ms
+[WebServer]  GET /api/state?table=7 200 in 4253ms
+[WebServer]  GET /api/state?table=7 200 in 2591ms
+[WebServer]  GET /api/state?table=7 200 in 2617ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 271ms
+[WebServer]  GET /api/state?table=7 200 in 1022ms
+[WebServer]  GET /api/state?table=7 200 in 998ms
+[WebServer]  Γùï Compiling /api/payments/simulate ...
+[WebServer]  Γ£ô Compiled /api/payments/simulate in 9.9s (1199 modules)
+[WebServer]  GET /api/state?table=7 200 in 7780ms
+[WebServer]  GET /api/state?table=7 200 in 6312ms
+[WebServer]  GET /api/state?table=7 200 in 3536ms
+[WebServer]  GET /api/state?table=7 200 in 2383ms
+[WebServer]  GET /api/state?table=7 200 in 9644ms
+[WebServer]  GET /api/state?table=7 200 in 9809ms
+[WebServer]  GET /api/state?table=7 200 in 9706ms
+[WebServer]  POST /api/payments/simulate 200 in 11152ms
+[WebServer]  GET /api/state?table=7 200 in 7888ms
+[WebServer]  GET /api/state?table=7 200 in 7911ms
+[WebServer]  GET /api/state?table=7 200 in 6876ms
+[WebServer]  GET /api/state?table=7 200 in 451ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 311ms
+[WebServer]  GET /api/state?table=7 200 in 6737ms
+[WebServer]  GET /api/state?table=7 200 in 4153ms
+[WebServer]  GET /api/state?table=7 200 in 4085ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 474ms
+[WebServer]  GET /api/state?table=7 200 in 3139ms
+[WebServer]  GET /api/state?table=7 200 in 3229ms
+[WebServer]  GET /api/state?table=7 200 in 465ms
+[WebServer]  GET /api/state?table=7 200 in 1740ms
+[WebServer]  GET /api/state?table=7 200 in 1827ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 391ms
+[WebServer]  GET /api/state?table=7 200 in 399ms
+[WebServer]  GET /api/state?table=7 200 in 428ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 296ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 279ms
+[WebServer]  GET /api/state?table=7 200 in 323ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 131ms
+[WebServer]  GET /api/state?table=7 200 in 60ms
+[WebServer]  GET /api/state?table=7 200 in 131ms
+[WebServer]  GET /api/orders/order_8c9f305e-542c-44c7-b066-bd818e1c2057/bill 200 in 159ms
+[WebServer]  GET /api/state?table=7 200 in 219ms
+[WebServer]  GET /api/state?table=7 200 in 101ms
+[WebServer]  GET /api/state?table=7 200 in 69ms
+[WebServer]  GET /api/state?table=7 200 in 37ms
+[WebServer]  POST /api/auth/login 200 in 171ms
+[WebServer]  POST /api/mutations 200 in 64ms
+  Γ£ÿ  1 tests\e2e\dineloop.spec.mjs:171:3 ΓÇ║ DineLoop Browser E2E & Responsive Verification ΓÇ║ bakery preorder / pickup workflow without a table & admin pickup completion (2.1m)
+2026-12-10T08:55:33.664Z pw:webserver Terminating the WebServer
+2026-12-10T08:55:34.049Z pw:webserver Terminated the WebServer
+
+
+  1) tests\e2e\dineloop.spec.mjs:171:3 ΓÇ║ DineLoop Browser E2E & Responsive Verification ΓÇ║ bakery preorder / pickup workflow without a table & admin pickup completion 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('heading', { name: 'Payment confirmed' })
+    Expected: visible
+    Timeout: 20000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('heading', { name: 'Payment confirmed' }) with timeout 20000ms
+      - waiting for getByRole('heading', { name: 'Payment confirmed' })
+
+
+      237 |       await expect(customer.getByRole('heading', { name: 'Pay for your order' })).toBeVisible();
+      238 |       await customer.getByRole('button', { name: 'Simulate success' }).click();
+    > 239 |       await expect(customer.getByRole('heading', { name: 'Payment confirmed' })).toBeVisible();
+          |                                                                                  ^
+      240 |     } finally {
+      241 |       await customerContext.close();
+      242 |       await kitchenContext.close();
+        at C:\Users\MOTILAL PRASAD\Downloads\Dineloop\tests\e2e\dineloop.spec.mjs:239:82
+
+    Error Context: test-results\dineloop-DineLoop-Browser--81664-ble-admin-pickup-completion\error-context.md
+
+    Error Context: test-results\dineloop-DineLoop-Browser--81664-ble-admin-pickup-completion\error-context.md
+
+    attachment #3: trace (application/zip) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    test-results\dineloop-DineLoop-Browser--81664-ble-admin-pickup-completion\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\dineloop-DineLoop-Browser--81664-ble-admin-pickup-completion\trace.zip
+
+    ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+  1 failed
+    tests\e2e\dineloop.spec.mjs:171:3 ΓÇ║ DineLoop Browser E2E & Responsive Verification ΓÇ║ bakery preorder / pickup workflow without a table & admin pickup completion 

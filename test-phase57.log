@@ -1,0 +1,107 @@
+npm notice run tableflow@0.1.0 test
+npm notice run node --test tests/*.test.mjs
+Γ£ö seed snapshot contains The Olive Kitchen with tenant fields on owned entities (4761.0603ms)
+Γ£ö local food illustrations are served as static assets (11.737ms)
+Γ£ö placing a valid customized order computes totals server-side (33.0712ms)
+Γ£ö one dish cannot exceed 10 portions, even across customization variants (90.5182ms)
+Γ£ö missing required customization is rejected with a validation error (27.6555ms)
+Γ£ö order status follows New ΓåÆ Preparing ΓåÆ Ready ΓåÆ Served ΓåÆ Received ΓåÆ Closed (330.363ms)
+Γ£ö served order stays served when the guest does not respond and staff can still close it (192.1293ms)
+Γ£ö guest can confirm a served order once and repeated taps are idempotent (656.5975ms)
+Γ£ö guest mutations are bound to the browser token that placed the order (286.43ms)
+Γ£ö ΓÇ£Not yetΓÇ¥ keeps the order served, alerts staff once, and never blocks a later confirmation (234.4019ms)
+Γ£ö confirming one order does not touch sibling orders and the bill preview never settles payment (2108.3462ms)
+Γ£ö verified sandbox payment settles the session bill exactly once (1063.7813ms)
+Γ£ö a failed sandbox payment never becomes Paid (122.7938ms)
+Γ£ö assistance request moves Pending ΓåÆ Acknowledged ΓåÆ Resolved (141.8331ms)
+Γ£ö feedback is accepted once per order and visible in the shared snapshot (63.7555ms)
+Γ£ö admin menu and table changes appear in the snapshot; QR renders a PNG; reset restores seed (1695.8619ms)
+Γ£ö caf├⌐ setup rejects customer edits and saves manager profile details (75.1187ms)
+Γ£ö branding mutation stores a logo and applies a validated brand preset (128.1598ms)
+Γ£ö menu CSV import validates rows and creates categories, items and groups (89.8708ms)
+Γ£ö table count setup adds tables, rewrites QR tokens and protects active tables (90.0575ms)
+Γ£ö imported menu can take a real order with server-side option pricing (66.2598ms)
+Γ£ö reset clears all caf├⌐ setup changes and restores the seeded caf├⌐ (61.5315ms)
+Γ£ö settings sanitize links, Wi-Fi and loyalty thresholds (202.9052ms)
+Γ£ö business type and fulfilment modes are administrator-controlled and normalised (189.237ms)
+Γ£ö loyalty counts one visit per session, progresses, identifies and redeems once (1087.4842ms)
+Γ£ö a closed visit earns no stamp until payment succeeds, then exactly once (458.0334ms)
+Γ£ö an expired loyalty reward code is rejected server-side (715.6596ms)
+Γ£ö cash payments stay pending until staff confirm receipt (433.1297ms)
+Γ£ö a ready order asks the guest and only the owning guest can confirm service (346.1776ms)
+Γ£ö menu availability can be paused in bulk, duplicated, and QR links are generated (1666.3349ms)
+Γ£ö delays flag an order without changing its status (181.7778ms)
+Γ£ö sandbox payment intent is server-priced and only settles through a verified event (784.977ms)
+Γ£ö failed sandbox payment allows a retry and never marks the order paid (280.9691ms)
+Γ£ö parallel guests share one session and only one payment intent can reserve the bill (422.1375ms)
+Γ£ö razorpay sandbox refuses to create an order without server credentials (245.7369ms)
+Γ£ö checkout payload, dismissal, pending verification, and /api/payments/verify enforce server verification (1991.8488ms)
+Γ£ö waiter /service route is removed, ordering pause blocks new orders non-destructively, and categories can be edited (4423.4612ms)
+Γ£ö staff sign-in verifies hashed credentials and returns a session cookie (236.8599ms)
+Γ£ö logout revokes the server-side session so the old cookie stops working (2613.6752ms)
+Γ£ö forged, expired and unsigned session tokens are rejected (92.6971ms)
+Γ£ö guests cannot perform staff mutations and client-supplied roles are ignored (319.4323ms)
+Γ£ö restaurant identity always comes from the server session, never the payload (114.7645ms)
+Γ£ö guest snapshots never expose staff, customers, notifications or Wi-Fi passwords (907.6794ms)
+Γ£ö a customer only receives their own table and guest-token data (166.3646ms)
+Γ£ö RECORD_PAYMENT cannot settle an order through the public mutation endpoint (170.1579ms)
+Γ£ö the demo login shortcut refuses to authenticate outside local demo mode (1004.7066ms)
+ΓÅ▒ 16 simultaneous PLACE_ORDER calls completed in 479 ms
+Γ£ö simultaneous multi-table ordering across 16 tables avoids duplicates and cross-table leakage (1039.9506ms)
+Γ£ö multi-order table session aggregates bill cleanly and awards one stamp per paid session (851.4594ms)
+Γ£ö A & B: loyalty redemption creates an atomic complimentary Kitchen ticket and rejects concurrent duplicates (1258.9721ms)
+Γ£ö C & D: caf├⌐ counter and pickup lifecycles operate without a table number and settle independently (541.5072ms)
+Γ£ö E, F, G & H: bakery preorder, multiple independent pickups, payment association and guest/tenant isolation (2595.7207ms)
+Γ£ö admin pairings are replaced atomically, deduplicated and validated (152.8056ms)
+Γ£ö pairing validation rejects unknown items, self-pairs, bad sources and bad weights (282.9208ms)
+Γ£û guests and kitchen staff cannot edit recommendation pairings (63.1932ms)
+Γ£ö recommendation telemetry records known items and ignores unknown or stale ids (211.7343ms)
+Γ£ö reconciliation report matches a settled sandbox intent and is staff-only (935.4932ms)
+Γ£ö refunds are bounded, ledger-authoritative and reflected in reconciliation (1110.7951ms)
+Γ£ö refund endpoint rejects unauthorized staff, unknown intents and unsettled intents (231.5154ms)
+(node:4712) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/MOTILAL%20PRASAD/Downloads/Dineloop/lib/domain/recommendations.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\C:\Users\MOTILAL PRASAD\Downloads\Dineloop\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Γ£ö curated add-ons rank before curated picks and before everything else (3.8607ms)
+Γ£ö curated order follows add-ons then recommendation picks (0.4098ms)
+Γ£ö manual pairings outrank category pairings for the same cart item (0.388ms)
+Γ£ö category pairings are returned when no manual pairing exists (1.0523ms)
+Γ£ö historical co-occurrence is used when no pairing exists (0.429ms)
+Γ£ö featured items form the stable fallback ordered by sortOrder (0.2316ms)
+Γ£ö unavailable items are filtered from curated and paired suggestions (0.2121ms)
+Γ£ö items already in the cart are never recommended, even if curated (0.3013ms)
+Γ£ö an item reached through curated, pairing and co-occurrence appears once (0.4003ms)
+Γ£ö the hard cap is four even when the caller asks for more (0.6658ms)
+Γ£ö changing the cart recalculates the ranking deterministically (0.2811ms)
+Γ£ö unknown item ids in pairings, curated lists and carts are ignored (0.162ms)
+Γ£ö excluded ids are removed from the result (0.1588ms)
+Γ£ö ties break by menu sortOrder and then by id (12.2396ms)
+Γä╣ tests 72
+Γä╣ suites 0
+Γä╣ pass 71
+Γä╣ fail 1
+Γä╣ cancelled 0
+Γä╣ skipped 0
+Γä╣ todo 0
+Γä╣ duration_ms 40879.8289
+
+Γ£û failing tests:
+
+test at tests\api.test.mjs:2235:1
+Γ£û guests and kitchen staff cannot edit recommendation pairings (63.1932ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  401 !== 403
+  
+      at TestContext.<anonymous> (file:///C:/Users/MOTILAL%20PRASAD/Downloads/Dineloop/tests/api.test.mjs:2242:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 401,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

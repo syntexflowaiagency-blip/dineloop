@@ -1,0 +1,105 @@
+npm notice run tableflow@0.1.0 test
+npm notice run node --test tests/*.test.mjs
+Γ£ö seed snapshot contains The Olive Kitchen with tenant fields on owned entities (5202.2494ms)
+Γ£ö local food illustrations are served as static assets (26.5383ms)
+Γ£ö placing a valid customized order computes totals server-side (26.6947ms)
+Γ£ö one dish cannot exceed 10 portions, even across customization variants (99.1912ms)
+Γ£ö missing required customization is rejected with a validation error (31.3005ms)
+Γ£ö order status follows New ΓåÆ Preparing ΓåÆ Ready ΓåÆ Served ΓåÆ Received ΓåÆ Closed (334.1898ms)
+Γ£ö served order stays served when the guest does not respond and staff can still close it (190.5995ms)
+Γ£ö guest can confirm a served order once and repeated taps are idempotent (1094.1175ms)
+Γ£ö guest mutations are bound to the browser token that placed the order (270.3179ms)
+Γ£ö ΓÇ£Not yetΓÇ¥ keeps the order served, alerts staff once, and never blocks a later confirmation (230.6077ms)
+Γ£ö confirming one order does not touch sibling orders and the bill preview never settles payment (1556.3986ms)
+Γ£ö verified sandbox payment settles the session bill exactly once (789.2053ms)
+Γ£ö a failed sandbox payment never becomes Paid (108.3707ms)
+Γ£ö assistance request moves Pending ΓåÆ Acknowledged ΓåÆ Resolved (127.9152ms)
+Γ£ö feedback is accepted once per order and visible in the shared snapshot (62.4922ms)
+Γ£ö admin menu and table changes appear in the snapshot; QR renders a PNG; reset restores seed (1229.422ms)
+Γ£ö caf├⌐ setup rejects customer edits and saves manager profile details (76.3975ms)
+Γ£ö branding mutation stores a logo and applies a validated brand preset (125.9919ms)
+Γ£ö menu CSV import validates rows and creates categories, items and groups (98.0929ms)
+Γ£ö table count setup adds tables, rewrites QR tokens and protects active tables (65.7648ms)
+Γ£ö imported menu can take a real order with server-side option pricing (63.3842ms)
+Γ£ö reset clears all caf├⌐ setup changes and restores the seeded caf├⌐ (58.5271ms)
+Γ£ö settings sanitize links, Wi-Fi and loyalty thresholds (208.3948ms)
+Γ£ö business type and fulfilment modes are administrator-controlled and normalised (206.3609ms)
+Γ£ö loyalty counts one visit per session, progresses, identifies and redeems once (1065.1132ms)
+Γ£ö a closed visit earns no stamp until payment succeeds, then exactly once (474.7824ms)
+Γ£ö an expired loyalty reward code is rejected server-side (698.4077ms)
+Γ£ö cash payments stay pending until staff confirm receipt (476.3007ms)
+Γ£ö a ready order asks the guest and only the owning guest can confirm service (302.2067ms)
+Γ£ö menu availability can be paused in bulk, duplicated, and QR links are generated (1402.8906ms)
+Γ£ö delays flag an order without changing its status (151.4311ms)
+Γ£ö sandbox payment intent is server-priced and only settles through a verified event (762.067ms)
+Γ£ö failed sandbox payment allows a retry and never marks the order paid (281.2112ms)
+Γ£ö parallel guests share one session and only one payment intent can reserve the bill (309.8365ms)
+Γ£ö razorpay sandbox refuses to create an order without server credentials (215.732ms)
+Γ£ö checkout payload, dismissal, pending verification, and /api/payments/verify enforce server verification (1037.8279ms)
+Γ£ö waiter /service route is removed, ordering pause blocks new orders non-destructively, and categories can be edited (2608.5994ms)
+Γ£ö staff sign-in verifies hashed credentials and returns a session cookie (191.5632ms)
+Γ£ö logout revokes the server-side session so the old cookie stops working (2780.5631ms)
+Γ£ö forged, expired and unsigned session tokens are rejected (77.5609ms)
+Γ£ö guests cannot perform staff mutations and client-supplied roles are ignored (304.7324ms)
+Γ£ö restaurant identity always comes from the server session, never the payload (130.8619ms)
+Γ£ö guest snapshots never expose staff, customers, notifications or Wi-Fi passwords (766.7501ms)
+Γ£ö a customer only receives their own table and guest-token data (183.8048ms)
+Γ£ö RECORD_PAYMENT cannot settle an order through the public mutation endpoint (161.598ms)
+Γ£ö the demo login shortcut refuses to authenticate outside local demo mode (719.3353ms)
+ΓÅ▒ 16 simultaneous PLACE_ORDER calls completed in 280 ms
+Γ£ö simultaneous multi-table ordering across 16 tables avoids duplicates and cross-table leakage (610.961ms)
+Γ£ö multi-order table session aggregates bill cleanly and awards one stamp per paid session (645.1162ms)
+Γ£ö A & B: loyalty redemption creates an atomic complimentary Kitchen ticket and rejects concurrent duplicates (2402.4607ms)
+Γ£ö C & D: caf├⌐ counter and pickup lifecycles operate without a table number and settle independently (750.8051ms)
+Γ£ö E, F, G & H: bakery preorder, multiple independent pickups, payment association and guest/tenant isolation (2964.4245ms)
+Γ£ö admin pairings are replaced atomically, deduplicated and validated (143.6456ms)
+Γ£ö pairing validation rejects unknown items, self-pairs, bad sources and bad weights (251.1076ms)
+Γ£ö guests and kitchen staff cannot edit recommendation pairings (158.6947ms)
+Γ£ö recommendation telemetry records known items and ignores unknown or stale ids (240.3505ms)
+Γ£ö reconciliation report matches a settled sandbox intent and is staff-only (975.4791ms)
+Γ£ö refunds are bounded, ledger-authoritative and reflected in reconciliation (953.2045ms)
+Γ£ö refund endpoint rejects unauthorized staff, unknown intents and unsettled intents (193.686ms)
+(node:2540) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/MOTILAL%20PRASAD/Downloads/Dineloop/lib/invoices/invoice.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\C:\Users\MOTILAL PRASAD\Downloads\Dineloop\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Γ£ö financial year switches on 1 April and formats two digits (2.8864ms)
+Γ£ö invoice numbers use the lowest order number as a monotonic sequence (0.4994ms)
+Γ£ö GST breakup splits the authoritative tax total without losing a paisa (1.6241ms)
+Γ£ö invoice mirrors the server bill totals and item lines (1.0484ms)
+Γ£ö an unpaid invoice is labelled unpaid and keeps the amount due (1.0052ms)
+Γ£ö the PDF is deterministic, self-contained and escapes parentheses (40.7006ms)
+Γ£ö long bills paginate instead of clipping items (5.9985ms)
+(node:8664) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/MOTILAL%20PRASAD/Downloads/Dineloop/lib/domain/recommendations.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\C:\Users\MOTILAL PRASAD\Downloads\Dineloop\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Γ£ö curated add-ons rank before curated picks and before everything else (3.836ms)
+Γ£ö curated order follows add-ons then recommendation picks (0.4986ms)
+Γ£ö manual pairings outrank category pairings for the same cart item (0.3811ms)
+Γ£ö category pairings are returned when no manual pairing exists (1.2639ms)
+Γ£ö historical co-occurrence is used when no pairing exists (0.4633ms)
+Γ£ö featured items form the stable fallback ordered by sortOrder (0.3452ms)
+Γ£ö unavailable items are filtered from curated and paired suggestions (0.408ms)
+Γ£ö items already in the cart are never recommended, even if curated (0.3561ms)
+Γ£ö an item reached through curated, pairing and co-occurrence appears once (0.4348ms)
+Γ£ö the hard cap is four even when the caller asks for more (0.4857ms)
+Γ£ö changing the cart recalculates the ranking deterministically (0.362ms)
+Γ£ö unknown item ids in pairings, curated lists and carts are ignored (0.2351ms)
+Γ£ö excluded ids are removed from the result (0.239ms)
+Γ£ö ties break by menu sortOrder and then by id (18.2038ms)
+(node:18296) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/MOTILAL%20PRASAD/Downloads/Dineloop/lib/client/refresh-strategy.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\C:\Users\MOTILAL PRASAD\Downloads\Dineloop\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Γ£ö polling strategy starts an 1.8s refresh loop and cleans it up (1.9264ms)
+Γ£ö polling pauses while the tab is hidden and refreshes when it becomes visible (0.6327ms)
+Γ£ö a subscription strategy forwards the refresh callback and unsubscribes on stop (0.5272ms)
+Γä╣ tests 82
+Γä╣ suites 0
+Γä╣ pass 82
+Γä╣ fail 0
+Γä╣ cancelled 0
+Γä╣ skipped 0
+Γä╣ todo 0
+Γä╣ duration_ms 37877.0397

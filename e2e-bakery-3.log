@@ -1,0 +1,12 @@
+npm notice run tableflow@0.1.0 npx
+npm notice run playwright test -g bakery preorder
+[WebServer] npm notice run tableflow@0.1.0 dev
+[WebServer] npm notice run next dev -p 3105
+
+Running 1 test using 1 worker
+
+[WebServer]  ΓÜá Cross origin request detected from 127.0.0.1 to /_next/* resource. In a future major version of Next.js, you will need to explicitly configure "allowedDevOrigins" in next.config to allow this.
+[WebServer] Read more: https://nextjs.org/docs/app/api-reference/config/next-config-js/allowedDevOrigins
+  Γ£ô  1 tests\e2e\dineloop.spec.mjs:180:3 ΓÇ║ DineLoop Browser E2E & Responsive Verification ΓÇ║ bakery preorder / pickup workflow without a table & admin pickup completion (1.8m)
+
+  1 passed (1.9m)
