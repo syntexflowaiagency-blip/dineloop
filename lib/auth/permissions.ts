@@ -1,6 +1,8 @@
+import { inferDataAdapterMode } from '@/lib/data/configuration';
 import type { Mutation } from '@/lib/domain/reducer';
 import { DomainError } from '@/lib/domain/rules';
 import type { StaffRole } from '@/lib/domain/types';
+import { isDemoResetAllowed } from './demo-mode';
 
 /**
  * Permission table for the mutation surface. Authorization is enforced here, at
@@ -89,6 +91,11 @@ export function permissionForMutation(mutation: Mutation): Permission | 'server-
   }
 }
 
+export interface AuthorizeMutationContext {
+  env?: Record<string, string | undefined>;
+  adapterName?: 'local' | 'supabase';
+}
+
 /**
  * Rejects unauthenticated or under-privileged mutations and rewrites the actor
  * role from the verified session. Client-supplied role and restaurant ids are
@@ -97,6 +104,7 @@ export function permissionForMutation(mutation: Mutation): Permission | 'server-
 export function authorizeMutation<T extends { type: string; role?: unknown; restaurantId?: unknown }>(
   mutation: T,
   session: { role: StaffRole } | null,
+  context?: AuthorizeMutationContext,
 ): T {
   const permission = permissionForMutation(mutation as unknown as Mutation);
 
@@ -109,6 +117,17 @@ export function authorizeMutation<T extends { type: string; role?: unknown; rest
   }
   if (permission === 'server-only') {
     throw new DomainError('FORBIDDEN_DEMO_ACTION', 'Use the verified payment endpoints for this action.', 403);
+  }
+  if (permission === 'reset') {
+    const env = context?.env ?? process.env;
+    const adapterName = context?.adapterName ?? inferDataAdapterMode(env);
+    if (!isDemoResetAllowed(env, adapterName)) {
+      throw new DomainError(
+        'FORBIDDEN_DEMO_ACTION',
+        'Demo reset is disabled in production and when using Supabase.',
+        403,
+      );
+    }
   }
 
   const withoutRestaurantId = { ...(mutation as T & { restaurantId?: unknown }) };

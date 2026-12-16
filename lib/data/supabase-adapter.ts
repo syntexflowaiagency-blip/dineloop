@@ -106,6 +106,16 @@ export class SupabaseAdapter implements DataAdapter {
   }
 
   async apply(mutation: Mutation): Promise<Snapshot> {
+    if (mutation.type === 'RESET') {
+      throw new DomainError(
+        'FORBIDDEN_DEMO_ACTION',
+        'Demo reset is disabled on the Supabase adapter.',
+        403,
+      );
+    }
+    // A busy service can have many tables submitting at once; every conflicting
+    // writer still only needs one successful round, so allow enough retries for
+    // a full 20-table burst to serialize instead of surfacing a 409.
     const result = await retryOptimisticUpdate(async () => {
       const { snapshot: current, version: expectedVersion } = await this.readRow();
       const next = reduceMutation(current, mutation);
@@ -125,7 +135,7 @@ export class SupabaseAdapter implements DataAdapter {
 
       if (error) throw error;
       return data ? withAdapter : null;
-    });
+    }, 24);
 
     if (result) return result;
     throw new DomainError('CONFLICT', 'Another update happened at the same time. Please try again.', 409);

@@ -23,7 +23,13 @@
     // Non-secret runtime defaults. Production must never use the file-backed
     // LocalDemoAdapter.
     "DATA_ADAPTER": "supabase",
-    "TF_DEMO_AUTH": "off"
+    "TF_DEMO_AUTH": "off",
+    // Public project URL (safe to commit); the service-role key is a secret.
+    "NEXT_PUBLIC_SUPABASE_URL": "https://hyytbrlonmreoqxaovew.supabase.co",
+    // Single-tenant deployment: this Worker serves Quill Dining only.
+    "SUPABASE_RESTAURANT_ID": "rest_quill_dining",
+    // Public origin used when generating guest QR links.
+    "PUBLIC_APP_URL": "https://dineloop.syntexflow-aiagency.workers.dev"
   },
   // Do not delete environment variables/secrets configured in the dashboard
   // when a new version is deployed.

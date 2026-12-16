@@ -1,0 +1,173 @@
+{
+  "$comment": "Neutral starter menu for a café. Prices are integer paise (₹1 = 100). Edit freely; the importer never deletes existing items.",
+  "categories": [
+    { "id": "cat_coffee", "name": "Coffee", "sortOrder": 1 },
+    { "id": "cat_tea", "name": "Tea & Chai", "sortOrder": 2 },
+    { "id": "cat_cold", "name": "Cold Drinks", "sortOrder": 3 },
+    { "id": "cat_snacks", "name": "All-Day Snacks", "sortOrder": 4 },
+    { "id": "cat_desserts", "name": "Desserts", "sortOrder": 5 }
+  ],
+  "groups": [
+    {
+      "id": "grp_milk",
+      "name": "Milk",
+      "selectionType": "single",
+      "required": false,
+      "minSelection": 0,
+      "maxSelection": 1,
+      "sortOrder": 1,
+      "options": [
+        { "id": "opt_regular_milk", "name": "Regular milk", "priceModifierPaise": 0, "sortOrder": 1 },
+        { "id": "opt_oat_milk", "name": "Oat milk", "priceModifierPaise": 4000, "sortOrder": 2 }
+      ]
+    },
+    {
+      "id": "grp_sweetness",
+      "name": "Sweetness",
+      "selectionType": "single",
+      "required": false,
+      "minSelection": 0,
+      "maxSelection": 1,
+      "sortOrder": 2,
+      "options": [
+        { "id": "opt_no_sugar", "name": "No sugar", "priceModifierPaise": 0, "sortOrder": 1 },
+        { "id": "opt_less_sugar", "name": "Less sugar", "priceModifierPaise": 0, "sortOrder": 2 },
+        { "id": "opt_regular_sugar", "name": "Regular sugar", "priceModifierPaise": 0, "sortOrder": 3 }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "item_espresso",
+      "categoryId": "cat_coffee",
+      "name": "Espresso",
+      "description": "Double shot, house blend",
+      "pricePaise": 12000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 4,
+      "groupIds": [],
+      "featured": true,
+      "sortOrder": 1
+    },
+    {
+      "id": "item_cappuccino",
+      "categoryId": "cat_coffee",
+      "name": "Cappuccino",
+      "description": "Espresso with steamed milk and foam",
+      "pricePaise": 16000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 5,
+      "groupIds": ["grp_milk", "grp_sweetness"],
+      "featured": false,
+      "sortOrder": 2
+    },
+    {
+      "id": "item_filter_coffee",
+      "categoryId": "cat_coffee",
+      "name": "Filter Coffee",
+      "description": "South Indian filter decoction with milk",
+      "pricePaise": 11000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 5,
+      "groupIds": ["grp_sweetness"],
+      "featured": false,
+      "sortOrder": 3
+    },
+    {
+      "id": "item_masala_chai",
+      "categoryId": "cat_tea",
+      "name": "Masala Chai",
+      "description": "Spiced milk tea brewed to order",
+      "pricePaise": 9000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 6,
+      "groupIds": ["grp_sweetness"],
+      "featured": false,
+      "sortOrder": 4
+    },
+    {
+      "id": "item_green_tea",
+      "categoryId": "cat_tea",
+      "name": "Green Tea",
+      "description": "Loose-leaf green tea, honey on the side",
+      "pricePaise": 10000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 4,
+      "groupIds": [],
+      "featured": false,
+      "sortOrder": 5
+    },
+    {
+      "id": "item_cold_brew",
+      "categoryId": "cat_cold",
+      "name": "Cold Brew",
+      "description": "Slow-steeped for 18 hours, served over ice",
+      "pricePaise": 17000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 3,
+      "groupIds": [],
+      "featured": true,
+      "sortOrder": 6
+    },
+    {
+      "id": "item_lemonade",
+      "categoryId": "cat_cold",
+      "name": "House Lemonade",
+      "description": "Fresh lemon, mint and soda",
+      "pricePaise": 12000,
+      "imageUrl": "/menu/drinks.svg",
+      "preparationMinutes": 4,
+      "groupIds": [],
+      "featured": false,
+      "sortOrder": 7
+    },
+    {
+      "id": "item_grilled_sandwich",
+      "categoryId": "cat_snacks",
+      "name": "Grilled Veg Sandwich",
+      "description": "Sourdough, roasted vegetables, cheddar",
+      "pricePaise": 21000,
+      "imageUrl": "/menu/snacks.svg",
+      "preparationMinutes": 12,
+      "groupIds": [],
+      "featured": false,
+      "sortOrder": 8
+    },
+    {
+      "id": "item_fries",
+      "categoryId": "cat_snacks",
+      "name": "Herb Fries",
+      "description": "Crisp fries with rosemary salt",
+      "pricePaise": 14000,
+      "imageUrl": "/menu/snacks.svg",
+      "preparationMinutes": 9,
+      "groupIds": [],
+      "featured": false,
+      "sortOrder": 9
+    },
+    {
+      "id": "item_brownie",
+      "categoryId": "cat_desserts",
+      "name": "Chocolate Brownie",
+      "description": "Warm brownie, single origin cocoa",
+      "pricePaise": 15000,
+      "imageUrl": "/menu/dessert.svg",
+      "preparationMinutes": 7,
+      "groupIds": [],
+      "featured": false,
+      "sortOrder": 10
+    },
+    {
+      "id": "item_banana_cake",
+      "categoryId": "cat_desserts",
+      "name": "Banana Walnut Cake",
+      "description": "Baked in-house every morning",
+      "pricePaise": 13000,
+      "imageUrl": "/menu/dessert.svg",
+      "preparationMinutes": 5,
+      "groupIds": [],
+      "featured": false,
+      "sortOrder": 11
+    }
+  ]
+}

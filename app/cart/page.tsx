@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Minus, PauseCircle, Pencil, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
+import { PoweredByDineLoop } from '@/components/brand/logo';
 import { ItemModal } from '@/components/customer/item-modal';
 import { SpecialsStrip } from '@/components/customer/specials-strip';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
@@ -194,8 +195,14 @@ function CartContent() {
 
         {activeMode === 'table' && !resolvedTable && (
           <div className="mb-5 rounded-card border border-terracotta/40 bg-terracotta/5 p-4">
-            <div className="text-sm font-semibold text-ink">Select your active table before placing the order</div>
-            <p className="mt-1 text-xs text-muted">Table T{activeTable} is inactive or unrecognized.</p>
+            <div className="text-sm font-semibold text-ink">
+              {activeTables.length > 0 ? 'Select your active table before placing the order' : 'Verify your table before placing the order'}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              {activeTables.length > 0
+                ? `Table T${activeTable} is unavailable. Choose one of the verified active tables below.`
+                : `We couldn't verify Table T${activeTable}. Scan the current QR code at your table. If the problem continues, ask staff to check that the table is active and its QR code is current.`}
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               {activeTables.map((entry) => (
                 <button
@@ -437,6 +444,7 @@ function CartContent() {
           setEditing(null);
         }}
       />
+      <PoweredByDineLoop className="mt-8 pb-4" />
     </main>
   );
 }

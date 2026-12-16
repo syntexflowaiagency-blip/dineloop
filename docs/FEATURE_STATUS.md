@@ -129,7 +129,7 @@ Legend: a feature may carry two markers, e.g. `Implemented / Tested`.
 | Typecheck / build / suite at sprint close | Tested | Results in `docs/TEST_RESULTS.md`. |
 | Multi-person concurrent simulation | Tested | API-driven parallel guests, parallel intents, duplicate webhook delivery. |
 | Real-device QR/scan test | Planned | No physical devices in this environment; checklist written, not executed. |
-| Final report / test results / limitations | Tested | `docs/FINAL_SPRINT_REPORT.md`, `docs/TEST_RESULTS.md`, `docs/KNOWN_LIMITATIONS.md`. |
+| Final report / test results / limitations | Tested | `docs/BACKLOG.md`, `docs/MVP_STATUS.md`, `docs/TEST_RESULTS.md`, `docs/DINELOOP_KNOWN_LIMITATIONS.md`. |
 
 ## 10. Staff authentication & API security (build completion sprint)
 

@@ -20,9 +20,9 @@ Every step saves through `POST /api/mutations` into the shared snapshot. With Su
 ## 1. Café details
 
 - **Café name** appears on the guest menu, admin header, kitchen display and service screen.
-- **Menu URL name** becomes the customer path: `/menu/<slug>?table=N`. Use lowercase letters, numbers and hyphens.
+- **Menu URL name** becomes the customer path: `/menu/<slug>?table=N&k=<table-token>`. Use lowercase letters, numbers and hyphens. The QR toolkit generates the current tokenized link for each table; print new QR codes after changing or regenerating a table QR.
 - **Logo letters** are the fallback mark when no image logo is uploaded.
-- **Table count** generates `T1…Tn` and QR tokens `<slug>-table-N`. Reducing the count is blocked if a removed table has an open session or an active order.
+- **Table count** generates `T1…Tn` and a unique QR token for each table. Reducing the count is blocked if a removed table has an open session or an active order.
 - **Reset demo data** on the home page restores the original Olive Kitchen seed. Do this before experimenting if you want a clean state.
 
 ## 2. Logo only — fixed palette

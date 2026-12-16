@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { demoAuthEnabled, issueStaffSession } from '@/lib/auth';
 import { getAdapter } from '@/lib/data';
+import { resolvePostLoginRedirect } from '@/lib/auth/redirect';
 import { authenticateSupabaseStaff, consumeSupabaseLoginAttempt, hashLoginRateLimitKey } from '@/lib/auth/supabase-provider';
 import { sessionCookie, type StaffPrincipal } from '@/lib/auth/session';
 import { normalizeUsername } from '@/lib/auth/username';
@@ -49,7 +50,7 @@ function recordFailure(key: string) {
 export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => null)) as
-      | { username?: unknown; password?: unknown }
+      | { username?: unknown; password?: unknown; next?: unknown }
       | null;
     const username = normalizeUsername(body?.username);
     const password = typeof body?.password === 'string' ? body.password : '';
@@ -82,10 +83,19 @@ export async function POST(request: Request) {
     }
     if (adapter.name === 'local') attempts.delete(key);
 
-    const { token, session } = await issueStaffSession(account);
+    const [{ token, session }, snapshot] = await Promise.all([
+      issueStaffSession(account),
+      adapter.getSnapshot(),
+    ]);
+    const redirectTo = resolvePostLoginRedirect({
+      role: session.role,
+      setupCompleted: snapshot.restaurant.setupCompleted,
+      next: typeof body?.next === 'string' ? body.next : null,
+    });
     const response = NextResponse.json(
       {
         ok: true,
+        redirectTo,
         session: {
           name: session.name,
           role: session.role,

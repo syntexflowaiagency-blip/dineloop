@@ -129,7 +129,7 @@ UIs show readable messages and preserve user input.
 
 ## 10. End-to-end demo script
 
-1. `/` → choose Customer; open `/menu/olive-kitchen?table=7`.
+1. Scan the current table QR code. It opens `/menu/olive-kitchen?table=7&k=<table-token>`; the token is required to verify the table.
 2. Add Creamy Penne with Medium spice + Extra cheese; verify live price.
 3. Cart → place order; order number shown.
 4. Kitchen tab sees New → Start preparation → customer shows Preparing.

@@ -2,7 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isDemoAuthenticationAllowed } from '../lib/auth/demo-mode.ts';
+import {
+  isDemoAuthenticationAllowed,
+  isDemoBannerVisible,
+  isDemoEntryAllowed,
+  isDemoResetAllowed,
+  isPaymentSimulatorAllowed,
+} from '../lib/auth/demo-mode.ts';
+import { resolvePostLoginRedirect } from '../lib/auth/redirect.ts';
 import { consumeSharedLoginAttempt } from '../lib/auth/shared-rate-limit.ts';
 import { verifyMiddlewareSessionToken } from '../lib/auth/session-token.ts';
 
@@ -88,4 +95,101 @@ test('staff cookies retain HTTP-only, SameSite=Lax and production Secure attribu
   const sessionSource = await readFile(new URL('../lib/auth/session.ts', import.meta.url), 'utf8');
   assert.match(sessionSource, /HttpOnly; SameSite=Lax/);
   assert.match(sessionSource, /process\.env\.NODE_ENV === 'production' \? '; Secure' : ''/);
+});
+
+test('demo reset is disallowed in production or when DATA_ADAPTER=supabase', () => {
+  assert.equal(isDemoResetAllowed({ NODE_ENV: 'production', DATA_ADAPTER: 'local' }, 'local'), false);
+  assert.equal(isDemoResetAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'supabase' }, 'local'), false);
+  assert.equal(isDemoResetAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'local' }, 'supabase'), false);
+  assert.equal(isDemoResetAllowed({ NODE_ENV: 'production', DATA_ADAPTER: 'supabase' }, 'supabase'), false);
+  assert.equal(isDemoResetAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'local' }, 'local'), true);
+  assert.equal(isDemoResetAllowed({ NODE_ENV: 'test' }, 'local'), true);
+});
+
+test('demo banner, /demo entry, and Switch link are hidden in production and when NEXT_PUBLIC_DEMO_MODE is not true', async () => {
+  assert.equal(isDemoEntryAllowed({ NODE_ENV: 'production', NEXT_PUBLIC_DEMO_MODE: 'true' }), false);
+  assert.equal(isDemoEntryAllowed({ NODE_ENV: 'development', NEXT_PUBLIC_DEMO_MODE: 'false' }), false);
+  assert.equal(isDemoEntryAllowed({ NODE_ENV: 'development' }), false);
+  assert.equal(isDemoEntryAllowed({ NODE_ENV: 'development', NEXT_PUBLIC_DEMO_MODE: 'true' }), true);
+
+  assert.equal(isDemoBannerVisible({ NODE_ENV: 'production', NEXT_PUBLIC_DEMO_MODE: 'true' }), false);
+  assert.equal(isDemoBannerVisible({ NODE_ENV: 'development', NEXT_PUBLIC_DEMO_MODE: 'false' }), false);
+  assert.equal(isDemoBannerVisible({ NODE_ENV: 'development', NEXT_PUBLIC_DEMO_MODE: 'FALSE' }), false);
+  assert.equal(isDemoBannerVisible({ NODE_ENV: 'development', NEXT_PUBLIC_DEMO_MODE: 'true' }), true);
+  assert.equal(isDemoBannerVisible({ NODE_ENV: 'development' }), false);
+
+  const bannerSource = await readFile(new URL('../components/layout/demo-banner.tsx', import.meta.url), 'utf8');
+  assert.match(bannerSource, /isDemoBannerVisible\(\{[\s\S]*NEXT_PUBLIC_DEMO_MODE:\s*process\.env\.NEXT_PUBLIC_DEMO_MODE[\s\S]*\}\)/);
+  assert.match(bannerSource, /href="\/demo"/);
+
+  const demoPageSource = await readFile(new URL('../app/demo/page.tsx', import.meta.url), 'utf8');
+  assert.match(demoPageSource, /isDemoEntryAllowed/);
+  assert.match(demoPageSource, /notFound\(\)/);
+
+  const demoEntrySource = await readFile(new URL('../components/demo/demo-entry-page.tsx', import.meta.url), 'utf8');
+  assert.match(demoEntrySource, /isDemoResetAllowed\(\{\s*NODE_ENV:\s*process\.env\.NODE_ENV\s*\},\s*snapshot\.adapter\)/);
+  assert.match(demoEntrySource, /\{canResetDemo && \(/);
+
+  const rootPageSource = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(rootPageSource, /'use client'|"use client"/);
+  assert.doesNotMatch(rootPageSource, /Reset demo data|Sandbox payments|Supabase connected|Current role/);
+
+  const adminShellSource = await readFile(new URL('../components/layout/admin-shell.tsx', import.meta.url), 'utf8');
+  assert.match(adminShellSource, /isDemoEntryAllowed\(\{[\s\S]*NODE_ENV:\s*process\.env\.NODE_ENV[\s\S]*NEXT_PUBLIC_DEMO_MODE:\s*process\.env\.NEXT_PUBLIC_DEMO_MODE[\s\S]*\}\)/);
+});
+
+test('post-sign-in redirects route owner, manager, and kitchen according to setup state', () => {
+  assert.equal(resolvePostLoginRedirect({ role: 'owner', setupCompleted: false }), '/setup');
+  assert.equal(resolvePostLoginRedirect({ role: 'manager', setupCompleted: false }), '/setup');
+  assert.equal(resolvePostLoginRedirect({ role: 'owner', setupCompleted: true }), '/admin');
+  assert.equal(resolvePostLoginRedirect({ role: 'manager', setupCompleted: true }), '/admin');
+  assert.equal(resolvePostLoginRedirect({ role: 'kitchen', setupCompleted: false }), '/kitchen');
+  assert.equal(resolvePostLoginRedirect({ role: 'kitchen', setupCompleted: true }), '/kitchen');
+  assert.equal(resolvePostLoginRedirect({ role: 'kitchen', setupCompleted: true, next: '/admin' }), '/kitchen');
+  assert.equal(resolvePostLoginRedirect({ role: 'manager', setupCompleted: false, next: '/admin/settings' }), '/admin/settings');
+});
+
+test('payment simulator fails closed in production, Supabase, or when TF_DEMO_AUTH=off', async () => {
+  assert.equal(
+    isPaymentSimulatorAllowed({ NODE_ENV: 'production', DATA_ADAPTER: 'local', TF_DEMO_AUTH: 'on' }, 'local'),
+    false,
+  );
+  assert.equal(
+    isPaymentSimulatorAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'supabase', TF_DEMO_AUTH: 'on' }, 'local'),
+    false,
+  );
+  assert.equal(
+    isPaymentSimulatorAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'local', TF_DEMO_AUTH: 'on' }, 'supabase'),
+    false,
+  );
+  assert.equal(
+    isPaymentSimulatorAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'local', TF_DEMO_AUTH: 'off' }, 'local'),
+    false,
+  );
+  assert.equal(
+    isPaymentSimulatorAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'local', TF_DEMO_AUTH: 'OFF' }, 'local'),
+    false,
+  );
+  assert.equal(
+    isPaymentSimulatorAllowed({ NODE_ENV: 'development', DATA_ADAPTER: 'local', TF_DEMO_AUTH: 'on' }, 'local'),
+    true,
+  );
+
+  const gatewaySource = await readFile(new URL('../lib/payments/gateway.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(gatewaySource, /tableflow-local-simulator/);
+  assert.match(gatewaySource, /PAYMENT_SIMULATOR_SECRET is required/);
+
+  const seedSource = await readFile(new URL('../lib/domain/seed.ts', import.meta.url), 'utf8');
+  assert.match(seedSource, /payments:\s*\{[\s\S]*?provider:\s*'none'/);
+
+  for (const file of [
+    '../app/api/payments/simulate/route.ts',
+    '../app/api/payments/intent/route.ts',
+    '../app/api/payments/verify/route.ts',
+    '../lib/payments/process.ts',
+  ]) {
+    const source = await readFile(new URL(file, import.meta.url), 'utf8');
+    assert.match(source, /isPaymentSimulatorAllowed/, file);
+    assert.match(source, /404/, file);
+  }
 });

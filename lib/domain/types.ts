@@ -157,6 +157,8 @@ export interface TableSession {
   closedAt: string | null;
   status: 'open' | 'closed';
   closedBy: string | null;
+  forceClosedReason?: string;
+  forceClosedAmountPaise?: number;
 }
 
 export interface MenuCategory {
@@ -348,6 +350,7 @@ export type NotificationEventType =
   | 'payment_pending'
   | 'payment_failure'
   | 'order_delay'
+  | 'session_force_closed'
   | 'feedback_new';
 
 export type NotificationPriority = 'low' | 'normal' | 'high' | 'urgent';

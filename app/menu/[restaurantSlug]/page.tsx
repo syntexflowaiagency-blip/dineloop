@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Bell, Clock3, Gift, PauseCircle, Plus, Search, ShoppingBag, Sparkles, Utensils, Wifi, X } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
+import { PoweredByDineLoop } from '@/components/brand/logo';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useCart } from '@/components/providers/cart-provider';
 import { useToast } from '@/components/providers/toast-provider';
@@ -241,10 +242,11 @@ function MenuContent() {
         <div className="mx-auto max-w-5xl px-4 py-5 md:px-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-forest text-xs font-bold tracking-widest text-white">
+              <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-line bg-card text-xs font-bold text-forestText">
                 {snapshot.restaurant.logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={snapshot.restaurant.logoUrl} alt={`${snapshot.restaurant.name} logo`} className="h-full w-full object-contain p-1" />
-                ) : snapshot.restaurant.logoText.slice(0, 3)}
+                ) : <span aria-hidden="true">{(snapshot.restaurant.logoText || 'CAFE').slice(0, 4)}</span>}
               </div>
               <div>
                 <h1 className="text-xl font-semibold tracking-tight text-ink">{snapshot.restaurant.name}</h1>
@@ -339,7 +341,9 @@ function MenuContent() {
                 </h2>
                 <p className="text-xs text-muted">
                   {!table
-                    ? `Table T${tableNumber} is unavailable or not set. Tap your table number below.`
+                    ? activeTables.length > 0
+                      ? `Table T${tableNumber} is unavailable. Tap one of the verified active tables below.`
+                      : `We couldn't verify Table T${tableNumber}. Scan the current QR code at your table. If the problem continues, ask staff to check that the table is active and its QR code is current.`
                     : 'Scanning the QR code at your table fills this in automatically, or tap your table number below.'}
                 </p>
               </div>
@@ -483,6 +487,7 @@ function MenuContent() {
         <div className="mt-8 rounded-card border border-line bg-card p-5 text-sm text-muted">
           <strong className="text-ink">No account needed.</strong> Order from your table, track it live, and request help whenever you need it.
         </div>
+        <PoweredByDineLoop className="mt-8 pb-2" />
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 backdrop-blur md:hidden">

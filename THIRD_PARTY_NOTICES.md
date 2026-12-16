@@ -1,8 +1,8 @@
 # Third-Party Notices
 
 **Project:** DineLoop / `tableflow`
-**Last reviewed:** 2026-12-10
-**Scope:** the 15 reference archives reviewed during repository analysis, plus a statement about runtime npm dependencies.
+**Last reviewed:** 2026-12-14
+**Scope:** the 15 unique reference projects reviewed during repository analysis, plus a statement about runtime npm dependencies. This is the reviewed-source inventory, not the current on-disk ZIP inventory; see [DINELOOP_MVP_READINESS_AUDIT.md](./DINELOOP_MVP_READINESS_AUDIT.md) for retention and deletion status.
 
 ## 1. Reuse decision
 
@@ -37,7 +37,7 @@ The runtime application is original DineLoop code. Its npm dependencies are inst
 
 ## 4. Verification
 
-- The reference archives are not committed to the application tree (`reference-repos/` is untracked local research material and is not imported by any application module).
+- Reference archives are research material and are not imported by any application module. Six useful archives remain under `reference-repos/`; redundant/unsuitable archives and the exact duplicate were removed during the 2026-12-14 cleanup. The detailed inventory is in `DINELOOP_MVP_READINESS_AUDIT.md`.
 - A search for reference-specific identifiers in application code returns no source matches. This is a pattern-level audit, not a legal opinion.
 - If a future change adapts MIT/ISC/Apache-2.0 code, add the file, copyright line, licence text and the exact upstream commit to this document before merging.
 

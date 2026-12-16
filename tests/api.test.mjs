@@ -166,7 +166,7 @@ async function rawPost(pathname, rawBody, headers = {}) {
   return { status: response.status, data };
 }
 
-const SIMULATOR_SECRET = process.env.PAYMENT_SIMULATOR_SECRET || 'tableflow-local-simulator';
+const SIMULATOR_SECRET = 'test-simulator-secret-for-api-suite';
 
 function signSimulator(rawBody) {
   return createHmac('sha256', SIMULATOR_SECRET).update(rawBody).digest('hex');
@@ -175,6 +175,27 @@ function signSimulator(rawBody) {
 async function resetState() {
   const reset = await mutateAs('owner', { type: 'RESET' });
   assert.equal(reset.status, 200, `reset failed: ${JSON.stringify(reset.data)}`);
+}
+
+async function enableSimulator() {
+  await updateSettings({ payments: { provider: 'local_simulator' } });
+}
+
+async function settleViaCash(target, guestToken = '') {
+  const cashReq = await mutate(
+    { type: 'REQUEST_CASH_PAYMENT', role: 'customer', ...target },
+    guestToken ? { 'x-guest-token': guestToken } : {},
+  );
+  assert.equal(cashReq.status, 200, `request cash: ${JSON.stringify(cashReq.data)}`);
+  const pending = cashReq.data.payments.find((entry) => {
+    if (entry.method !== 'cash' || entry.status !== 'pending') return false;
+    if (target.sessionId) return entry.sessionId === target.sessionId;
+    return entry.orderId === target.orderId;
+  });
+  assert.ok(pending, 'pending cash payment must exist');
+  const confirmed = await mutate({ type: 'CONFIRM_CASH_PAYMENT', role: 'manager', paymentId: pending.id });
+  assert.equal(confirmed.status, 200, `confirm cash: ${JSON.stringify(confirmed.data)}`);
+  return confirmed.data;
 }
 
 async function placeTestOrder(tableNumber, guestToken) {
@@ -225,13 +246,7 @@ async function advanceToClosed(orderId, guestToken = '') {
   const servedOrder = received.data.orders.find((entry) => entry.id === orderId);
   assert.ok(servedOrder?.sessionId, 'served order must have a session');
   // Loyalty stamps qualify only after payment; pay the session before closing.
-  const created = await api('POST', '/api/payments/intent', { sessionId: servedOrder.sessionId, tipPaise: 0 });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  const simulated = await api('POST', '/api/payments/simulate', {
-    intentId: created.data.intentId,
-    outcome: 'success',
-  });
-  assert.equal(simulated.status, 200, JSON.stringify(simulated.data));
+  await settleViaCash({ sessionId: servedOrder.sessionId }, guestToken);
   const closed = await mutate({ type: 'TRANSITION_ORDER', role: 'manager', orderId, action: 'close' });
   assert.equal(closed.status, 200, `close: ${JSON.stringify(closed.data)}`);
 }
@@ -275,6 +290,9 @@ before(async () => {
     env: {
       ...process.env,
       NEXT_TELEMETRY_DISABLED: '1',
+      // Pin the demo adapter so a developer's `.env.local` (which points at the
+      // live Supabase project) can never leak into the hermetic test run.
+      DATA_ADAPTER: 'local',
       // The suite exercises the production authorization path; the
       // development-only demo login shortcut stays off.
       TF_DEMO_AUTH: 'off',
@@ -314,6 +332,7 @@ test('seed snapshot contains The Olive Kitchen with tenant fields on owned entit
   assert.ok(snapshot.payments.every((payment) => payment.restaurantId === snapshot.restaurant.id));
   assert.ok(snapshot.orders.every((order) => Number.isInteger(order.estimatedMinutes) && order.estimatedMinutes >= 5));
   assert.ok(snapshot.menuItems.every((item) => item.imageUrl.startsWith('/menu/')));
+  assert.equal(snapshot.restaurant.settings.payments.provider, 'none');
 });
 
 test('local food illustrations are served as static assets', async () => {
@@ -450,6 +469,7 @@ test('order status follows New → Preparing → Ready → Served → Received �
   const finalOrder = closed.data.orders.find((order) => order.id === placedOrderId);
   assert.equal(finalOrder.status, 'closed');
   assert.ok(finalOrder.startedPreparingAt && finalOrder.readyAt && finalOrder.servedAt && finalOrder.receivedAt && finalOrder.closedAt);
+  paidOrderId = placedOrderId;
 });
 
 test('served order stays served when the guest does not respond and staff can still close it', async () => {
@@ -614,56 +634,6 @@ test('confirming one order does not touch sibling orders and the bill preview ne
     snapshot.payments.every((payment) => payment.orderId !== first.id && payment.orderId !== second.id),
     'no payment may be recorded by requesting or previewing a bill',
   );
-});
-
-test('verified sandbox payment settles the session bill exactly once', async () => {
-  paidOrderId = placedOrderId;
-  const snapshot = await state();
-  const order = snapshot.orders.find((entry) => entry.id === paidOrderId);
-  const bill = await api('GET', await sessionBillUrl(order.sessionId));
-  assert.equal(bill.status, 200, JSON.stringify(bill.data));
-  const expectedAmount = bill.data.amountPaise + 1000;
-
-  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 1000 });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  assert.equal(created.data.amountPaise, expectedAmount);
-
-  const simulated = await api('POST', '/api/payments/simulate', {
-    intentId: created.data.intentId,
-    outcome: 'success',
-  });
-  assert.equal(simulated.status, 200, JSON.stringify(simulated.data));
-
-  const current = await state();
-  const updated = current.orders.find((entry) => entry.id === paidOrderId);
-  assert.equal(updated.paymentStatus, 'paid');
-  const payment = current.payments.find((entry) => entry.intentId === created.data.intentId);
-  assert.ok(payment, 'no verified payment was recorded');
-  assert.equal(payment.amountPaise, expectedAmount);
-  assert.equal(payment.status, 'succeeded');
-  assert.equal(payment.method, 'gateway_sandbox');
-  assert.ok(payment.receiptNumber);
-
-  const duplicate = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(duplicate.status, 409);
-});
-
-test('a failed sandbox payment never becomes Paid', async () => {
-  const snapshot = await state();
-  const order = snapshot.orders.find((entry) => entry.id === 'order_103');
-  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  const simulated = await api('POST', '/api/payments/simulate', {
-    intentId: created.data.intentId,
-    outcome: 'failure',
-  });
-  assert.equal(simulated.status, 200, JSON.stringify(simulated.data));
-  const current = await state();
-  const updated = current.orders.find((entry) => entry.id === order.id);
-  assert.equal(updated.paymentStatus, 'failed');
-  assert.equal(updated.status, 'preparing');
-  const payment = current.payments.find((entry) => entry.orderId === order.id);
-  assert.equal(payment.status, 'failed');
 });
 
 test('assistance request moves Pending → Acknowledged → Resolved', async () => {
@@ -1044,33 +1014,13 @@ test('a closed visit earns no stamp until payment succeeds, then exactly once', 
     'closing an unpaid order must not award a visit stamp',
   );
 
-  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  const paid = await api('POST', '/api/payments/simulate', {
-    intentId: created.data.intentId,
-    outcome: 'success',
-  });
-  assert.equal(paid.status, 200, JSON.stringify(paid.data));
+  await settleViaCash({ sessionId: order.sessionId }, guestToken);
 
   current = await state();
   assert.equal(
     current.loyaltyActivity.filter((entry) => entry.guestToken === guestToken && entry.type === 'visit').length,
     1,
     'payment after close should record the visit once',
-  );
-
-  // Gateway retries return the already-settled intent and never add another stamp.
-  const retry = await api('POST', '/api/payments/simulate', {
-    intentId: created.data.intentId,
-    outcome: 'success',
-  });
-  assert.equal(retry.status, 200);
-  assert.equal(retry.data.alreadySettled, true);
-  current = await state();
-  assert.equal(
-    current.loyaltyActivity.filter((entry) => entry.guestToken === guestToken && entry.type === 'visit').length,
-    1,
-    'duplicate webhook/simulator delivery must be idempotent',
   );
   await resetState();
 });
@@ -1390,153 +1340,6 @@ test('delays flag an order without changing its status', async () => {
   await resetState();
 });
 
-test('sandbox payment intent is server-priced and only settles through a verified event', async () => {
-  await resetState();
-  const order = await placeTestOrder(12);
-  const bill = await api('GET', await sessionBillUrl(order.sessionId));
-  assert.equal(bill.status, 200, JSON.stringify(bill.data));
-  assert.equal(bill.data.amountPaise, order.totalPaise);
-  assert.equal(bill.data.latestIntent, null);
-
-  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 1000 });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  assert.equal(created.data.simulator, true);
-  assert.equal(created.data.intent.gateway, 'local_simulator');
-  assert.equal(created.data.amountPaise, order.totalPaise + 1000);
-  const intentId = created.data.intentId;
-
-  let current = await state();
-  const intent = current.paymentIntents.find((entry) => entry.id === intentId);
-  assert.equal(intent.status, 'created');
-  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'pending');
-
-  const direct = await mutate({
-    type: 'APPLY_PAYMENT_EVENT', eventId: 'test-direct', intentId, status: 'succeeded', amountPaise: intent.amountPaise,
-  });
-  assert.equal(direct.status, 403);
-  assert.equal(direct.data.error.code, 'FORBIDDEN_DEMO_ACTION');
-
-  const webhookBody = JSON.stringify({
-    event_id: 'test-webhook-invalid',
-    event: 'payment.captured',
-    payload: { payment: { entity: { id: 'pay_invalid', order_id: intent.gatewayOrderId, amount: intent.amountPaise, currency: 'INR', status: 'captured' } } },
-  });
-  const invalidSignature = await rawPost('/api/payments/webhook', webhookBody, { 'x-tableflow-signature': 'deadbeef' });
-  assert.equal(invalidSignature.status, 401);
-  assert.equal(invalidSignature.data.error.code, 'INVALID_SIGNATURE');
-
-  const mismatchBody = JSON.stringify({
-    event_id: 'test-webhook-mismatch',
-    event: 'payment.captured',
-    payload: { payment: { entity: { id: 'pay_mismatch', order_id: intent.gatewayOrderId, amount: intent.amountPaise + 1, currency: 'INR', status: 'captured' } } },
-  });
-  const mismatch = await rawPost('/api/payments/webhook', mismatchBody, { 'x-tableflow-signature': signSimulator(mismatchBody) });
-  assert.equal(mismatch.status, 400);
-  assert.equal(mismatch.data.error.code, 'VALIDATION_ERROR');
-
-  const success = await api('POST', '/api/payments/simulate', { intentId, outcome: 'success' });
-  assert.equal(success.status, 200, JSON.stringify(success.data));
-  assert.equal(success.data.status, 'succeeded');
-
-  current = await state();
-  const paidOrder = current.orders.find((entry) => entry.id === order.id);
-  assert.equal(paidOrder.paymentStatus, 'paid');
-  assert.equal(paidOrder.status, 'new', 'payment does not change order preparation status');
-  const payment = current.payments.find((entry) => entry.intentId === intentId);
-  assert.equal(payment.method, 'gateway_sandbox');
-  assert.equal(payment.status, 'succeeded');
-  assert.equal(payment.amountPaise, order.totalPaise + 1000);
-  assert.ok(payment.receiptNumber);
-
-  const duplicate = await api('POST', '/api/payments/simulate', { intentId, outcome: 'success' });
-  assert.equal(duplicate.status, 200);
-  assert.equal(duplicate.data.alreadySettled, true);
-
-  const again = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(again.status, 409);
-  const settledBill = await api('GET', await sessionBillUrl(order.sessionId));
-  assert.equal(settledBill.data.amountPaise, 0);
-  assert.equal(settledBill.data.paidPaise, order.totalPaise + 1000);
-  await resetState();
-});
-
-test('failed sandbox payment allows a retry and never marks the order paid', async () => {
-  await resetState();
-  const order = await placeTestOrder(13);
-  const first = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(first.status, 200, JSON.stringify(first.data));
-  const failed = await api('POST', '/api/payments/simulate', { intentId: first.data.intentId, outcome: 'failure' });
-  assert.equal(failed.status, 200, JSON.stringify(failed.data));
-  assert.equal(failed.data.status, 'failed');
-
-  let current = await state();
-  const failedOrder = current.orders.find((entry) => entry.id === order.id);
-  assert.equal(failedOrder.paymentStatus, 'failed');
-  assert.equal(failedOrder.status, 'new');
-  assert.ok(current.payments.some((entry) => entry.intentId === first.data.intentId && entry.status === 'failed'));
-
-  const retry = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(retry.status, 200, JSON.stringify(retry.data));
-  assert.notEqual(retry.data.intentId, first.data.intentId);
-  const succeeded = await api('POST', '/api/payments/simulate', { intentId: retry.data.intentId, outcome: 'success' });
-  assert.equal(succeeded.status, 200, JSON.stringify(succeeded.data));
-
-  current = await state();
-  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'paid');
-  assert.equal(current.paymentIntents.filter((entry) => entry.sessionId === order.sessionId).length, 2);
-  await resetState();
-});
-
-test('parallel guests share one session and only one payment intent can reserve the bill', async () => {
-  await resetState();
-
-  const placed = await Promise.all([placeTestOrder(15), placeTestOrder(15), placeTestOrder(15)]);
-  const sessionId = placed[0].sessionId;
-  assert.ok(placed.every((order) => order.sessionId === sessionId), 'same table must reuse one open session');
-  assert.equal((await state()).sessions.filter((entry) => entry.tableId === placed[0].tableId && entry.status === 'open').length, 1);
-
-  const attempts = await Promise.all(
-    Array.from({ length: 4 }, () => api('POST', '/api/payments/intent', { sessionId, tipPaise: 0 })),
-  );
-  const wins = attempts.filter((entry) => entry.status === 200);
-  const conflicts = attempts.filter((entry) => entry.status === 409);
-  assert.equal(wins.length, 1, JSON.stringify(attempts.map((entry) => entry.status)));
-  assert.equal(conflicts.length, 3);
-
-  const intentId = wins[0].data.intentId;
-  const intent = (await state()).paymentIntents.find((entry) => entry.id === intentId);
-  assert.ok(intent);
-
-  // Delivering the same signed event twice must not create a second payment.
-  const webhookBody = JSON.stringify({
-    event_id: 'duplicate-delivery-test',
-    event: 'payment.captured',
-    payload: {
-      payment: {
-        entity: {
-          id: 'pay_duplicate_delivery',
-          order_id: intent.gatewayOrderId,
-          amount: intent.amountPaise,
-          currency: 'INR',
-          status: 'captured',
-        },
-      },
-    },
-  });
-  const signature = signSimulator(webhookBody);
-  const firstDelivery = await rawPost('/api/payments/webhook', webhookBody, { 'x-tableflow-signature': signature });
-  assert.equal(firstDelivery.status, 200, JSON.stringify(firstDelivery.data));
-  const secondDelivery = await rawPost('/api/payments/webhook', webhookBody, { 'x-tableflow-signature': signature });
-  assert.equal(secondDelivery.status, 200, JSON.stringify(secondDelivery.data));
-
-  const current = await state();
-  assert.equal(current.payments.filter((entry) => entry.intentId === intentId && entry.status === 'succeeded').length, 1);
-  assert.ok(
-    current.orders.filter((order) => order.sessionId === sessionId).every((order) => order.paymentStatus === 'paid'),
-  );
-  await resetState();
-});
-
 test('razorpay sandbox refuses to create an order without server credentials', async () => {
   await resetState();
   await updateSettings({ payments: { provider: 'razorpay_sandbox' } });
@@ -1547,81 +1350,6 @@ test('razorpay sandbox refuses to create an order without server credentials', a
   const current = await state();
   assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'unpaid');
   assert.equal(current.paymentIntents.length, 0);
-  await resetState();
-});
-
-test('checkout payload, dismissal, pending verification, and /api/payments/verify enforce server verification', async () => {
-  await resetState();
-  const order = await placeTestOrder(16);
-
-  // 1. Checkout payload contains only public fields (no secrets) and server-calculated amount.
-  const first = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 500 });
-  assert.equal(first.status, 200, JSON.stringify(first.data));
-  assert.equal(first.data.checkout.orderId, first.data.intent.gatewayOrderId);
-  assert.equal(first.data.checkout.amountPaise, order.totalPaise + 500);
-  assert.equal(first.data.checkout.currency, 'INR');
-  assert.ok(first.data.checkout.keyId);
-  assert.equal('keySecret' in first.data.checkout, false);
-
-  // Direct CANCEL_PAYMENT_INTENT on /api/mutations is forbidden.
-  const directCancel = await mutate({ type: 'CANCEL_PAYMENT_INTENT', role: 'customer', intentId: first.data.intentId });
-  assert.equal(directCancel.status, 403);
-  assert.equal(directCancel.data.error.code, 'FORBIDDEN_DEMO_ACTION');
-
-  // 2. Dismissing checkout releases the 'created' intent so the customer can retry with a new tip.
-  const dismissed = await api('POST', '/api/payments/cancel', { intentId: first.data.intentId, reason: 'User closed modal' });
-  assert.equal(dismissed.status, 200, JSON.stringify(dismissed.data));
-  assert.equal(dismissed.data.intent.status, 'cancelled');
-  let current = await state();
-  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'unpaid');
-
-  // 3. Retry after dismissal with a different tip succeeds and enters pending verification.
-  const second = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(second.status, 200, JSON.stringify(second.data));
-  const pendingRes = await api('POST', '/api/payments/simulate', { intentId: second.data.intentId, outcome: 'pending' });
-  assert.equal(pendingRes.status, 200, JSON.stringify(pendingRes.data));
-  assert.equal(pendingRes.data.status, 'pending');
-
-  // Pending intents cannot be dismissed or duplicated.
-  const cancelPending = await api('POST', '/api/payments/cancel', { intentId: second.data.intentId });
-  assert.equal(cancelPending.status, 409);
-  const dupIntent = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
-  assert.equal(dupIntent.status, 409);
-
-  // 4. /api/payments/verify rejects missing fields and invalid signatures.
-  const missingVerify = await api('POST', '/api/payments/verify', { razorpay_order_id: second.data.checkout.orderId });
-  assert.equal(missingVerify.status, 400);
-
-  const badVerify = await api('POST', '/api/payments/verify', {
-    razorpay_order_id: second.data.checkout.orderId,
-    razorpay_payment_id: 'pay_bad_sig',
-    razorpay_signature: 'deadbeef',
-  });
-  assert.equal(badVerify.status, 401);
-  assert.equal(badVerify.data.error.code, 'INVALID_SIGNATURE');
-
-  // 5. Valid checkout signature settles the pending intent and records a receipt.
-  const paymentId = 'pay_sim_verified_01';
-  const validSignature = signSimulator(`${second.data.checkout.orderId}|${paymentId}`);
-  const goodVerify = await api('POST', '/api/payments/verify', {
-    razorpay_order_id: second.data.checkout.orderId,
-    razorpay_payment_id: paymentId,
-    razorpay_signature: validSignature,
-  });
-  assert.equal(goodVerify.status, 200, JSON.stringify(goodVerify.data));
-  assert.equal(goodVerify.data.intent.status, 'succeeded');
-
-  // Repeating /api/payments/verify for the same paymentId is idempotent.
-  const repeatVerify = await api('POST', '/api/payments/verify', {
-    razorpay_order_id: second.data.checkout.orderId,
-    razorpay_payment_id: paymentId,
-    razorpay_signature: validSignature,
-  });
-  assert.equal(repeatVerify.status, 200);
-
-  current = await state();
-  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'paid');
-  assert.equal(current.payments.filter((entry) => entry.intentId === second.data.intentId && entry.status === 'succeeded').length, 1);
   await resetState();
 });
 
@@ -1913,6 +1641,88 @@ test('the demo login shortcut refuses to authenticate outside local demo mode', 
   assert.equal(response.headers.get('set-cookie'), null);
 });
 
+test('payment simulator endpoints return 404 when TF_DEMO_AUTH is off', async () => {
+  await resetState();
+  const sim = await api('POST', '/api/payments/simulate', { intentId: 'missing', outcome: 'success' });
+  assert.equal(sim.status, 404);
+
+  await updateSettings({ payments: { provider: 'local_simulator' } });
+  const order = await placeTestOrder(12);
+  const intent = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(intent.status, 404);
+  await resetState();
+});
+
+test('CLOSE_SESSION rejects unpaid tables unless manager or owner passes forceReason (min 5 chars)', async () => {
+  await resetState();
+  const order1 = await placeTestOrder(12);
+  await advanceToServed(order1.id);
+
+  const deniedNoReason = await mutateAs('manager', { type: 'CLOSE_SESSION', sessionId: order1.sessionId });
+  assert.equal(deniedNoReason.status, 409);
+  assert.equal(deniedNoReason.data.error.code, 'CONFLICT');
+
+  const deniedShort = await mutateAs('owner', {
+    type: 'CLOSE_SESSION',
+    sessionId: order1.sessionId,
+    forceReason: ' ab ',
+  });
+  assert.equal(deniedShort.status, 400);
+  assert.equal(deniedShort.data.error.code, 'VALIDATION_ERROR');
+
+  const deniedKitchen = await mutateAs('kitchen', {
+    type: 'CLOSE_SESSION',
+    sessionId: order1.sessionId,
+    forceReason: 'Guest walked out without paying',
+  });
+  assert.equal(deniedKitchen.status, 403);
+
+  const stillOpen = (await state()).sessions.find((entry) => entry.id === order1.sessionId);
+  assert.equal(stillOpen.status, 'open');
+
+  const forcedByManager = await mutateAs('manager', {
+    type: 'CLOSE_SESSION',
+    sessionId: order1.sessionId,
+    forceReason: 'Guest settled directly at counter',
+  });
+  assert.equal(forcedByManager.status, 200, JSON.stringify(forcedByManager.data));
+  const closedSession1 = forcedByManager.data.sessions.find((entry) => entry.id === order1.sessionId);
+  assert.equal(closedSession1.status, 'closed');
+  assert.equal(closedSession1.forceClosedReason, 'Guest settled directly at counter');
+  assert.equal(closedSession1.forceClosedAmountPaise, order1.totalPaise);
+  const event1 = forcedByManager.data.notifications.find(
+    (entry) => entry.event === 'session_force_closed' && entry.id === `session-force-close:${order1.sessionId}`,
+  );
+  assert.ok(event1, 'force-close must be logged as an event');
+  assert.match(event1.body, /Guest settled directly at counter/);
+
+  const order2 = await placeTestOrder(13);
+  await advanceToServed(order2.id);
+  const forcedByOwner = await mutateAs('owner', {
+    type: 'CLOSE_SESSION',
+    sessionId: order2.sessionId,
+    forceReason: 'Owner comped walkout',
+  });
+  assert.equal(forcedByOwner.status, 200, JSON.stringify(forcedByOwner.data));
+  assert.ok(
+    forcedByOwner.data.notifications.some(
+      (entry) => entry.event === 'session_force_closed' && entry.id === `session-force-close:${order2.sessionId}`,
+    ),
+  );
+
+  const order3 = await placeTestOrder(14);
+  await advanceToServed(order3.id);
+  await settleViaCash({ sessionId: order3.sessionId });
+  const closedPaid = await mutateAs('manager', { type: 'CLOSE_SESSION', sessionId: order3.sessionId });
+  assert.equal(closedPaid.status, 200, JSON.stringify(closedPaid.data));
+  assert.ok(
+    !closedPaid.data.notifications.some(
+      (entry) => entry.id === `session-force-close:${order3.sessionId}`,
+    ),
+  );
+  await resetState();
+});
+
 test('simultaneous multi-table ordering across 16 tables avoids duplicates and cross-table leakage', async () => {
   await resetState();
   const tableNumbers = Array.from({ length: 16 }, (_, index) => index + 1);
@@ -2001,12 +1811,8 @@ test('multi-order table session aggregates bill cleanly and awards one stamp per
   assert.equal(billRes.data.orders.length, 2);
   assert.equal(billRes.data.amountPaise, order1.totalPaise + order2.totalPaise);
 
-  // Single online payment settles both orders in the session
-  const intent = await api('POST', '/api/payments/intent', { sessionId: order1.sessionId, tipPaise: 0 });
-  assert.equal(intent.status, 200);
-  assert.equal(intent.data.amountPaise, order1.totalPaise + order2.totalPaise);
-  const sim = await api('POST', '/api/payments/simulate', { intentId: intent.data.intentId, outcome: 'success' });
-  assert.equal(sim.status, 200);
+  // Single cash payment settles both orders in the session
+  await settleViaCash({ sessionId: order1.sessionId }, token);
 
   // Close both orders and verify loyalty yields exactly 1 visit stamp for the session
   await advanceToServed(order2.id);
@@ -2261,15 +2067,12 @@ test('E, F, G & H: bakery preorder, multiple independent pickups, payment associ
   const intruderIntent = await api('POST', '/api/payments/intent', { orderId: orderA.id, tipPaise: 0 }, { 'x-guest-token': tokenB });
   assert.equal(intruderIntent.status, 404);
 
-  // Order A bill and online payment settlement leave Order B unpaid
+  // Order A bill and cash payment settlement leave Order B unpaid
   const billA = await api('GET', `/api/orders/${orderA.id}/bill${await orderQrQuery(orderA)}`, undefined, { 'x-guest-token': tokenA });
   assert.equal(billA.status, 200);
   assert.equal(billA.data.amountPaise, orderA.totalPaise);
 
-  const intentA = await api('POST', '/api/payments/intent', { orderId: orderA.id, tipPaise: 0 }, { 'x-guest-token': tokenA });
-  assert.equal(intentA.status, 200);
-  const simA = await api('POST', '/api/payments/simulate', { intentId: intentA.data.intentId, outcome: 'success' }, { 'x-guest-token': tokenA });
-  assert.equal(simA.status, 200);
+  await settleViaCash({ orderId: orderA.id }, tokenA);
 
   const mid = await state();
   assert.equal(mid.orders.find((o) => o.id === orderA.id).paymentStatus, 'paid');
@@ -2430,10 +2233,327 @@ test('recommendation telemetry records known items and ignores unknown or stale 
 });
 
 // ---------------------------------------------------------------------------
-// Phase 7 — reconciliation and refunds (ledger-only; no gateway calls)
+// Phase 7 — payment simulator (TF_DEMO_AUTH=on + PAYMENT_SIMULATOR_SECRET),
+// reconciliation, and refunds
 // ---------------------------------------------------------------------------
 
+async function restartServer(envOverrides) {
+  if (server && server.exitCode === null && server.signalCode === null) {
+    const stopped = new Promise((resolve) => server.once('exit', resolve));
+    server.kill();
+    await stopped;
+  }
+  serverLog = '';
+  const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next');
+  server = spawn(process.execPath, [nextBin, 'dev', '-p', String(PORT)], {
+    cwd: process.cwd(),
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      NEXT_TELEMETRY_DISABLED: '1',
+      DATA_ADAPTER: 'local',
+      ...envOverrides,
+    },
+  });
+  server.stdout.on('data', (chunk) => { serverLog += chunk.toString(); });
+  server.stderr.on('data', (chunk) => { serverLog += chunk.toString(); });
+  await waitForServer();
+}
+
+test('payment simulator fails closed when PAYMENT_SIMULATOR_SECRET is missing', async () => {
+  await restartServer({ TF_DEMO_AUTH: 'on', PAYMENT_SIMULATOR_SECRET: '' });
+  await resetState();
+  await enableSimulator();
+  const order = await placeTestOrder(12);
+  const intent = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(intent.status, 503, JSON.stringify(intent.data));
+  assert.equal(intent.data.error.code, 'PAYMENT_CONFIG');
+  await resetState();
+});
+
+test('verified sandbox payment settles the session bill exactly once', async () => {
+  await restartServer({ TF_DEMO_AUTH: 'on', PAYMENT_SIMULATOR_SECRET: SIMULATOR_SECRET });
+  await resetState();
+  await enableSimulator();
+  const order = await placeTestOrder(7);
+  const bill = await api('GET', await sessionBillUrl(order.sessionId));
+  assert.equal(bill.status, 200, JSON.stringify(bill.data));
+  const expectedAmount = bill.data.amountPaise + 1000;
+
+  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 1000 });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  assert.equal(created.data.amountPaise, expectedAmount);
+
+  const simulated = await api('POST', '/api/payments/simulate', {
+    intentId: created.data.intentId,
+    outcome: 'success',
+  });
+  assert.equal(simulated.status, 200, JSON.stringify(simulated.data));
+
+  const current = await state();
+  const updated = current.orders.find((entry) => entry.id === order.id);
+  assert.equal(updated.paymentStatus, 'paid');
+  const payment = current.payments.find((entry) => entry.intentId === created.data.intentId);
+  assert.ok(payment, 'no verified payment was recorded');
+  assert.equal(payment.amountPaise, expectedAmount);
+  assert.equal(payment.status, 'succeeded');
+  assert.equal(payment.method, 'gateway_sandbox');
+  assert.ok(payment.receiptNumber);
+
+  const duplicate = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(duplicate.status, 409);
+  await resetState();
+});
+
+test('a failed sandbox payment never becomes Paid', async () => {
+  await resetState();
+  await enableSimulator();
+  const snapshot = await state();
+  const order = snapshot.orders.find((entry) => entry.id === 'order_103');
+  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const simulated = await api('POST', '/api/payments/simulate', {
+    intentId: created.data.intentId,
+    outcome: 'failure',
+  });
+  assert.equal(simulated.status, 200, JSON.stringify(simulated.data));
+  const current = await state();
+  const updated = current.orders.find((entry) => entry.id === order.id);
+  assert.equal(updated.paymentStatus, 'failed');
+  assert.equal(updated.status, 'preparing');
+  const payment = current.payments.find((entry) => entry.orderId === order.id);
+  assert.equal(payment.status, 'failed');
+  await resetState();
+});
+
+test('sandbox payment intent is server-priced and only settles through a verified event', async () => {
+  await resetState();
+  await enableSimulator();
+  const order = await placeTestOrder(12);
+  const bill = await api('GET', await sessionBillUrl(order.sessionId));
+  assert.equal(bill.status, 200, JSON.stringify(bill.data));
+  assert.equal(bill.data.amountPaise, order.totalPaise);
+  assert.equal(bill.data.latestIntent, null);
+
+  const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 1000 });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  assert.equal(created.data.simulator, true);
+  assert.equal(created.data.intent.gateway, 'local_simulator');
+  assert.equal(created.data.amountPaise, order.totalPaise + 1000);
+  const intentId = created.data.intentId;
+
+  let current = await state();
+  const intent = current.paymentIntents.find((entry) => entry.id === intentId);
+  assert.equal(intent.status, 'created');
+  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'pending');
+
+  const direct = await mutate({
+    type: 'APPLY_PAYMENT_EVENT', eventId: 'test-direct', intentId, status: 'succeeded', amountPaise: intent.amountPaise,
+  });
+  assert.equal(direct.status, 403);
+  assert.equal(direct.data.error.code, 'FORBIDDEN_DEMO_ACTION');
+
+  const webhookBody = JSON.stringify({
+    event_id: 'test-webhook-invalid',
+    event: 'payment.captured',
+    payload: { payment: { entity: { id: 'pay_invalid', order_id: intent.gatewayOrderId, amount: intent.amountPaise, currency: 'INR', status: 'captured' } } },
+  });
+  const invalidSignature = await rawPost('/api/payments/webhook', webhookBody, { 'x-tableflow-signature': 'deadbeef' });
+  assert.equal(invalidSignature.status, 401);
+  assert.equal(invalidSignature.data.error.code, 'INVALID_SIGNATURE');
+
+  const mismatchBody = JSON.stringify({
+    event_id: 'test-webhook-mismatch',
+    event: 'payment.captured',
+    payload: { payment: { entity: { id: 'pay_mismatch', order_id: intent.gatewayOrderId, amount: intent.amountPaise + 1, currency: 'INR', status: 'captured' } } },
+  });
+  const mismatch = await rawPost('/api/payments/webhook', mismatchBody, { 'x-tableflow-signature': signSimulator(mismatchBody) });
+  assert.equal(mismatch.status, 400);
+  assert.equal(mismatch.data.error.code, 'VALIDATION_ERROR');
+
+  const success = await api('POST', '/api/payments/simulate', { intentId, outcome: 'success' });
+  assert.equal(success.status, 200, JSON.stringify(success.data));
+  assert.equal(success.data.status, 'succeeded');
+
+  current = await state();
+  const paidOrder = current.orders.find((entry) => entry.id === order.id);
+  assert.equal(paidOrder.paymentStatus, 'paid');
+  assert.equal(paidOrder.status, 'new', 'payment does not change order preparation status');
+  const payment = current.payments.find((entry) => entry.intentId === intentId);
+  assert.equal(payment.method, 'gateway_sandbox');
+  assert.equal(payment.status, 'succeeded');
+  assert.equal(payment.amountPaise, order.totalPaise + 1000);
+  assert.ok(payment.receiptNumber);
+
+  const duplicate = await api('POST', '/api/payments/simulate', { intentId, outcome: 'success' });
+  assert.equal(duplicate.status, 200);
+  assert.equal(duplicate.data.alreadySettled, true);
+
+  const again = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(again.status, 409);
+  const settledBill = await api('GET', await sessionBillUrl(order.sessionId));
+  assert.equal(settledBill.data.amountPaise, 0);
+  assert.equal(settledBill.data.paidPaise, order.totalPaise + 1000);
+  await resetState();
+});
+
+test('failed sandbox payment allows a retry and never marks the order paid', async () => {
+  await resetState();
+  await enableSimulator();
+  const order = await placeTestOrder(13);
+  const first = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  const failed = await api('POST', '/api/payments/simulate', { intentId: first.data.intentId, outcome: 'failure' });
+  assert.equal(failed.status, 200, JSON.stringify(failed.data));
+  assert.equal(failed.data.status, 'failed');
+
+  let current = await state();
+  const failedOrder = current.orders.find((entry) => entry.id === order.id);
+  assert.equal(failedOrder.paymentStatus, 'failed');
+  assert.equal(failedOrder.status, 'new');
+  assert.ok(current.payments.some((entry) => entry.intentId === first.data.intentId && entry.status === 'failed'));
+
+  const retry = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(retry.status, 200, JSON.stringify(retry.data));
+  assert.notEqual(retry.data.intentId, first.data.intentId);
+  const succeeded = await api('POST', '/api/payments/simulate', { intentId: retry.data.intentId, outcome: 'success' });
+  assert.equal(succeeded.status, 200, JSON.stringify(succeeded.data));
+
+  current = await state();
+  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'paid');
+  assert.equal(current.paymentIntents.filter((entry) => entry.sessionId === order.sessionId).length, 2);
+  await resetState();
+});
+
+test('parallel guests share one session and only one payment intent can reserve the bill', async () => {
+  await resetState();
+  await enableSimulator();
+
+  const placed = await Promise.all([placeTestOrder(15), placeTestOrder(15), placeTestOrder(15)]);
+  const sessionId = placed[0].sessionId;
+  assert.ok(placed.every((order) => order.sessionId === sessionId), 'same table must reuse one open session');
+  assert.equal((await state()).sessions.filter((entry) => entry.tableId === placed[0].tableId && entry.status === 'open').length, 1);
+
+  const attempts = await Promise.all(
+    Array.from({ length: 4 }, () => api('POST', '/api/payments/intent', { sessionId, tipPaise: 0 })),
+  );
+  const wins = attempts.filter((entry) => entry.status === 200);
+  const conflicts = attempts.filter((entry) => entry.status === 409);
+  assert.equal(wins.length, 1, JSON.stringify(attempts.map((entry) => entry.status)));
+  assert.equal(conflicts.length, 3);
+
+  const intentId = wins[0].data.intentId;
+  const intent = (await state()).paymentIntents.find((entry) => entry.id === intentId);
+  assert.ok(intent);
+
+  // Delivering the same signed event twice must not create a second payment.
+  const webhookBody = JSON.stringify({
+    event_id: 'duplicate-delivery-test',
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: 'pay_duplicate_delivery',
+          order_id: intent.gatewayOrderId,
+          amount: intent.amountPaise,
+          currency: 'INR',
+          status: 'captured',
+        },
+      },
+    },
+  });
+  const signature = signSimulator(webhookBody);
+  const firstDelivery = await rawPost('/api/payments/webhook', webhookBody, { 'x-tableflow-signature': signature });
+  assert.equal(firstDelivery.status, 200, JSON.stringify(firstDelivery.data));
+  const secondDelivery = await rawPost('/api/payments/webhook', webhookBody, { 'x-tableflow-signature': signature });
+  assert.equal(secondDelivery.status, 200, JSON.stringify(secondDelivery.data));
+
+  const current = await state();
+  assert.equal(current.payments.filter((entry) => entry.intentId === intentId && entry.status === 'succeeded').length, 1);
+  assert.ok(
+    current.orders.filter((order) => order.sessionId === sessionId).every((order) => order.paymentStatus === 'paid'),
+  );
+  await resetState();
+});
+
+test('checkout payload, dismissal, pending verification, and /api/payments/verify enforce server verification', async () => {
+  await resetState();
+  await enableSimulator();
+  const order = await placeTestOrder(16);
+
+  // 1. Checkout payload contains only public fields (no secrets) and server-calculated amount.
+  const first = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 500 });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.checkout.orderId, first.data.intent.gatewayOrderId);
+  assert.equal(first.data.checkout.amountPaise, order.totalPaise + 500);
+  assert.equal(first.data.checkout.currency, 'INR');
+  assert.ok(first.data.checkout.keyId);
+  assert.equal('keySecret' in first.data.checkout, false);
+
+  // Direct CANCEL_PAYMENT_INTENT on /api/mutations is forbidden.
+  const directCancel = await mutate({ type: 'CANCEL_PAYMENT_INTENT', role: 'customer', intentId: first.data.intentId });
+  assert.equal(directCancel.status, 403);
+  assert.equal(directCancel.data.error.code, 'FORBIDDEN_DEMO_ACTION');
+
+  // 2. Dismissing checkout releases the 'created' intent so the customer can retry with a new tip.
+  const dismissed = await api('POST', '/api/payments/cancel', { intentId: first.data.intentId, reason: 'User closed modal' });
+  assert.equal(dismissed.status, 200, JSON.stringify(dismissed.data));
+  assert.equal(dismissed.data.intent.status, 'cancelled');
+  let current = await state();
+  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'unpaid');
+
+  // 3. Retry after dismissal with a different tip succeeds and enters pending verification.
+  const second = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(second.status, 200, JSON.stringify(second.data));
+  const pendingRes = await api('POST', '/api/payments/simulate', { intentId: second.data.intentId, outcome: 'pending' });
+  assert.equal(pendingRes.status, 200, JSON.stringify(pendingRes.data));
+  assert.equal(pendingRes.data.status, 'pending');
+
+  // Pending intents cannot be dismissed or duplicated.
+  const cancelPending = await api('POST', '/api/payments/cancel', { intentId: second.data.intentId });
+  assert.equal(cancelPending.status, 409);
+  const dupIntent = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
+  assert.equal(dupIntent.status, 409);
+
+  // 4. /api/payments/verify rejects missing fields and invalid signatures.
+  const missingVerify = await api('POST', '/api/payments/verify', { razorpay_order_id: second.data.checkout.orderId });
+  assert.equal(missingVerify.status, 400);
+
+  const badVerify = await api('POST', '/api/payments/verify', {
+    razorpay_order_id: second.data.checkout.orderId,
+    razorpay_payment_id: 'pay_bad_sig',
+    razorpay_signature: 'deadbeef',
+  });
+  assert.equal(badVerify.status, 401);
+  assert.equal(badVerify.data.error.code, 'INVALID_SIGNATURE');
+
+  // 5. Valid checkout signature settles the pending intent and records a receipt.
+  const paymentId = 'pay_sim_verified_01';
+  const validSignature = signSimulator(`${second.data.checkout.orderId}|${paymentId}`);
+  const goodVerify = await api('POST', '/api/payments/verify', {
+    razorpay_order_id: second.data.checkout.orderId,
+    razorpay_payment_id: paymentId,
+    razorpay_signature: validSignature,
+  });
+  assert.equal(goodVerify.status, 200, JSON.stringify(goodVerify.data));
+  assert.equal(goodVerify.data.intent.status, 'succeeded');
+
+  // Repeating /api/payments/verify for the same paymentId is idempotent.
+  const repeatVerify = await api('POST', '/api/payments/verify', {
+    razorpay_order_id: second.data.checkout.orderId,
+    razorpay_payment_id: paymentId,
+    razorpay_signature: validSignature,
+  });
+  assert.equal(repeatVerify.status, 200);
+
+  current = await state();
+  assert.equal(current.orders.find((entry) => entry.id === order.id).paymentStatus, 'paid');
+  assert.equal(current.payments.filter((entry) => entry.intentId === second.data.intentId && entry.status === 'succeeded').length, 1);
+  await resetState();
+});
+
 async function settleTestOrder(tableNumber) {
+  await enableSimulator();
   const order = await placeTestOrder(tableNumber);
   const created = await api('POST', '/api/payments/intent', { sessionId: order.sessionId, tipPaise: 0 });
   assert.equal(created.status, 200, JSON.stringify(created.data));
@@ -2533,6 +2653,7 @@ test('refunds are bounded, ledger-authoritative and reflected in reconciliation'
 
 test('refund endpoint rejects unauthorized staff, unknown intents and unsettled intents', async () => {
   await resetState();
+  await enableSimulator();
   const kitchen = await login('kitchen');
   const denied = await api('POST', '/api/payments/refund', { intentId: 'intent_missing', amountPaise: 100 }, kitchen);
   assert.equal(denied.status, 403);
@@ -2550,6 +2671,74 @@ test('refund endpoint rejects unauthorized staff, unknown intents and unsettled 
   }, manager);
   assert.equal(unsettled.status, 409);
   assert.equal(unsettled.data.error.code, 'CONFLICT');
+  await resetState();
+});
+
+test('post-sign-in redirects and public landing/demo route behavior', async () => {
+  await resetState();
+
+  const ownerIncomplete = await api('POST', '/api/auth/login', STAFF_LOGIN.owner);
+  assert.equal(ownerIncomplete.status, 200);
+  assert.equal(ownerIncomplete.data.redirectTo, '/setup');
+
+  const managerIncomplete = await api('POST', '/api/auth/login', STAFF_LOGIN.manager);
+  assert.equal(managerIncomplete.status, 200);
+  assert.equal(managerIncomplete.data.redirectTo, '/setup');
+
+  const kitchenIncomplete = await api('POST', '/api/auth/login', STAFF_LOGIN.kitchen);
+  assert.equal(kitchenIncomplete.status, 200);
+  assert.equal(kitchenIncomplete.data.redirectTo, '/kitchen');
+
+  const kitchenBlockedAdminNext = await api('POST', '/api/auth/login', {
+    ...STAFF_LOGIN.kitchen,
+    next: '/admin',
+  });
+  assert.equal(kitchenBlockedAdminNext.status, 200);
+  assert.equal(kitchenBlockedAdminNext.data.redirectTo, '/kitchen');
+
+  const landingBefore = await fetch(`${BASE}/`);
+  assert.equal(landingBefore.status, 200);
+  const landingBeforeHtml = await landingBefore.text();
+  assert.match(landingBeforeHtml, /Scan\. Order\. Come back\./);
+  assert.match(landingBeforeHtml, /DineLoop, by Syntex Flow/);
+  assert.doesNotMatch(landingBeforeHtml, /Reset demo data|Sandbox payments only|Supabase connected|Current role:/);
+
+  const demoRoute = await fetch(`${BASE}/demo`);
+  assert.equal(demoRoute.status, 404);
+
+  const savedProfile = await mutate({
+    type: 'UPDATE_RESTAURANT_PROFILE',
+    role: 'owner',
+    profile: {
+      name: 'Kaveri Roasters',
+      slug: 'kaveri-roasters',
+      tagline: 'Filter coffee and warm sourdough.',
+      logoText: 'KAV',
+      address: '42 Church Street, Bengaluru',
+      phone: '+91 80 4111 2244',
+      email: 'hello@kaveri.example',
+      gstin: '',
+    },
+  });
+  assert.equal(savedProfile.status, 200);
+
+  const ownerComplete = await api('POST', '/api/auth/login', STAFF_LOGIN.owner);
+  assert.equal(ownerComplete.status, 200);
+  assert.equal(ownerComplete.data.redirectTo, '/admin');
+
+  const managerComplete = await api('POST', '/api/auth/login', STAFF_LOGIN.manager);
+  assert.equal(managerComplete.status, 200);
+  assert.equal(managerComplete.data.redirectTo, '/admin');
+
+  const kitchenComplete = await api('POST', '/api/auth/login', STAFF_LOGIN.kitchen);
+  assert.equal(kitchenComplete.status, 200);
+  assert.equal(kitchenComplete.data.redirectTo, '/kitchen');
+
+  const landingAfter = await fetch(`${BASE}/`);
+  assert.equal(landingAfter.status, 200);
+  const landingAfterHtml = await landingAfter.text();
+  assert.match(landingAfterHtml, /Kaveri Roasters/);
+
   await resetState();
 });
 
@@ -2744,6 +2933,9 @@ test('SupabaseAdapter uses the service role and persists its JSONB snapshot', as
       NEXT_TELEMETRY_DISABLED: '1',
       TF_DEMO_AUTH: 'off',
       DATA_ADAPTER: 'supabase',
+      // Pin the tenant the in-process fake PostgREST serves; a developer's
+      // `.env.local` may point at the live café.
+      SUPABASE_RESTAURANT_ID: 'rest_olive_kitchen',
       NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
       SUPABASE_AUTH_ANON_KEY: authAnonKey,
       SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
@@ -2790,6 +2982,20 @@ test('SupabaseAdapter uses the service role and persists its JSONB snapshot', as
   );
   assert.equal(crossTenantRead.status, 200);
   assert.equal(crossTenantRead.data.tables.length, 0, 'restaurant A must not return restaurant B table data');
+
+  const ownerALogin = await api('POST', '/api/auth/login', {
+    username: 'owner-a@example.test',
+    password: 'owner-a-secret',
+  });
+  assert.equal(ownerALogin.status, 200, JSON.stringify(ownerALogin.data));
+  const ownerASetCookies =
+    typeof ownerALogin.headers.getSetCookie === 'function'
+      ? ownerALogin.headers.getSetCookie()
+      : [ownerALogin.headers.get('set-cookie') ?? ''];
+  const ownerACookie = ownerASetCookies.map((value) => value.split(';')[0]).filter(Boolean).join('; ');
+  const ownerResetBlocked = await api('POST', '/api/mutations', { type: 'RESET' }, ownerACookie);
+  assert.equal(ownerResetBlocked.status, 403, 'owner RESET must be rejected under DATA_ADAPTER=supabase');
+  assert.equal(ownerResetBlocked.data?.error?.code, 'FORBIDDEN_DEMO_ACTION');
 
   const stopped = new Promise((resolve) => server.once('exit', resolve));
   server.kill();
@@ -2850,6 +3056,16 @@ test('SupabaseAdapter uses the service role and persists its JSONB snapshot', as
   assert.equal(managerSession.data.authMode, 'supabase');
   assert.equal(managerSession.data.session.role, 'manager');
   assert.equal((await api('GET', '/api/tables/qr', undefined, managerCookie)).status, 200);
+  assert.equal(
+    (await api('POST', '/api/mutations', { type: 'RESET' }, managerCookie)).status,
+    403,
+    'manager RESET must be rejected under DATA_ADAPTER=supabase',
+  );
+  assert.equal(
+    (await api('POST', '/api/mutations', { type: 'RESET' })).status,
+    403,
+    'guest RESET must be rejected under DATA_ADAPTER=supabase',
+  );
 
   const crossTenantLogin = await api('POST', '/api/auth/login', {
     username: 'owner-a@example.test',
@@ -2868,6 +3084,16 @@ test('SupabaseAdapter uses the service role and persists its JSONB snapshot', as
       : [kitchenLogin.headers.get('set-cookie') ?? ''];
   const kitchenCookie = kitchenSetCookies[0].split(';')[0];
   assert.equal((await api('GET', '/api/tables/qr', undefined, kitchenCookie)).status, 403);
+  assert.equal(
+    (await api('POST', '/api/mutations', { type: 'RESET' }, kitchenCookie)).status,
+    403,
+    'kitchen RESET must be rejected under DATA_ADAPTER=supabase',
+  );
+  assert.equal(
+    (await api('POST', '/api/payments/simulate', { intentId: 'missing', outcome: 'success' })).status,
+    404,
+    'payment simulator must return 404 under DATA_ADAPTER=supabase',
+  );
 
   const logout = await api('POST', '/api/auth/logout', undefined, managerCookie);
   assert.equal(logout.status, 200);

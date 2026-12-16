@@ -80,7 +80,7 @@ This document records what is **not** production-ready, what could not be verifi
 
 - **No physical QR scan — BLOCKED.** No reachable public URL, no printer and no device were available. QR links fall back to `localhost` unless `PUBLIC_APP_URL` is set, and the UI warns.
 - **No print-to-PDF sign-off.** The printable table-card sheet exists, but card legibility, page breaks and scanner tolerance were not verified on paper.
-- **No real-device pilot — BLOCKED/NOT IMPLEMENTED.** See `DINELOOP_FINAL_IMPLEMENTATION_REPORT.md` for the Phase 9 status.
+- **No real-device pilot — BLOCKED/NOT IMPLEMENTED.** See `docs/DINELOOP_FULL_PROJECT_AUDIT.md` for the current status.
 
 ## 9. Product and operations
 

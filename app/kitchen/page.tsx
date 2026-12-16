@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BellOff, BellRing, ChefHat, CheckCircle2, Clock3, Loader2, LogOut, Utensils } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { BellOff, BellRing, CheckCircle2, Clock3, Loader2, LogOut, Utensils } from 'lucide-react';
 import { NotificationBell } from '@/components/admin/notification-bell';
+import { Logo } from '@/components/brand/logo';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useToast } from '@/components/providers/toast-provider';
 import type { Order, OrderStatus } from '@/lib/domain/types';
@@ -30,6 +32,7 @@ function stageClass(status: OrderStatus) {
 }
 
 export default function KitchenPage() {
+  const router = useRouter();
   const { snapshot, mutate, setRole, role, signOut } = useTableFlow();
   const { pushToast } = useToast();
   const [filter, setFilter] = useState<Filter>('active');
@@ -133,14 +136,12 @@ export default function KitchenPage() {
       <header className="border-b border-white/10 bg-[#121614]">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 md:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-kitchen-preparing/20 text-kitchen-preparing">
-              <ChefHat size={22} />
-            </div>
+            <Logo variant="mark" theme="dark" size={40} />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Kitchen Display</h1>
                 <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-kitchen-secondary">
-                  DineLoop
+                  Live
                 </span>
               </div>
               <p className="text-xs text-kitchen-secondary sm:text-sm">
@@ -164,7 +165,7 @@ export default function KitchenPage() {
             </Link>
             <button
               type="button"
-              onClick={() => void signOut().then(() => { window.location.href = '/login'; })}
+              onClick={() => void signOut().then(() => { router.replace('/login'); router.refresh(); })}
               aria-label="Sign out"
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-kitchen-secondary transition-colors hover:text-kitchen-text sm:min-h-11 sm:text-sm"
             >

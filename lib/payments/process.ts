@@ -1,4 +1,5 @@
 import { getAdapter } from '@/lib/data';
+import { isPaymentSimulatorAllowed } from '@/lib/auth/demo-mode';
 import { DomainError } from '@/lib/domain/rules';
 import type { Mutation } from '@/lib/domain/reducer';
 import { getGateway } from './gateway';
@@ -66,6 +67,12 @@ export async function processPaymentWebhook(
   const intent = snapshot.paymentIntents.find((entry) => entry.gatewayOrderId === gatewayOrderId);
   if (!intent) {
     throw new DomainError('NOT_FOUND', 'No payment request matches this gateway order.', 404);
+  }
+  if (
+    intent.gateway === 'local_simulator' &&
+    !isPaymentSimulatorAllowed(process.env, adapter.name)
+  ) {
+    throw new DomainError('NOT_FOUND', 'Payment simulator is disabled.', 404);
   }
 
   const gateway = getGateway(intent.gateway);

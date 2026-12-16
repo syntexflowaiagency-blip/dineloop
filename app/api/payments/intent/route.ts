@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
 import { getStaffSession } from '@/lib/auth';
+import { isPaymentSimulatorAllowed } from '@/lib/auth/demo-mode';
 import { DomainError, payableOrderForDirectBill, payableSessionOrders } from '@/lib/domain/rules';
 import type { Mutation } from '@/lib/domain/reducer';
 import { getGateway } from '@/lib/payments/gateway';
@@ -44,6 +45,12 @@ export async function POST(request: Request) {
     const settings = snapshot.restaurant.settings;
     if (settings.payments.provider === 'none') {
       throw new DomainError('CONFLICT', 'Payments are not configured for this restaurant.', 409);
+    }
+    if (
+      settings.payments.provider === 'local_simulator' &&
+      !isPaymentSimulatorAllowed(process.env, adapter.name)
+    ) {
+      throw new DomainError('NOT_FOUND', 'Payment simulator is disabled.', 404);
     }
     if (settings.payments.mode !== 'sandbox') {
       throw new DomainError('CONFLICT', 'Only sandbox payments are supported in this build.', 409);

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Check, ExternalLink, Star } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
+import { PoweredByDineLoop } from '@/components/brand/logo';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useToast } from '@/components/providers/toast-provider';
 import { EmptyState, PageSkeleton, StatusBadge } from '@/components/shared/ui-bits';
@@ -149,6 +150,7 @@ function FeedbackContent() {
           )}
         </div>
       </div>
+      <PoweredByDineLoop className="mt-8 pb-4" />
     </main>
   );
 }

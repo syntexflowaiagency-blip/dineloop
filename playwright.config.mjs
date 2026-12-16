@@ -21,6 +21,10 @@ export default defineConfig({
     env: {
       ...process.env,
       NEXT_TELEMETRY_DISABLED: '1',
+      // Keep the browser suite on the demo adapter even when `.env.local`
+      // points the app at the live Supabase project.
+      DATA_ADAPTER: 'local',
+      TF_DEMO_AUTH: 'off',
     },
   },
 });

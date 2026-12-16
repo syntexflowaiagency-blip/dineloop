@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-isolation-*/
 out/
 .open-next/
 .wrangler/
@@ -8,8 +9,16 @@ cloudflare-env.d.ts
 .env
 .env.local
 .env*.local
+.local/
+supabase/.temp/
 data/demo-store.json
 data/staff-accounts.json
 data/auth-sessions.json
 *.tsbuildinfo
+test-results/
+playwright-report/
 .DS_Store
+
+# Prototype workspaces, not part of Dineloop
+studio flow/
+studioflow/

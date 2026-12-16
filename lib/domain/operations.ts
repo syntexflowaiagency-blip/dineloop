@@ -35,6 +35,7 @@ const EVENT_PRIORITY: Record<NotificationEventType, NotificationPriority> = {
   payment_pending: 'normal',
   payment_failure: 'high',
   order_delay: 'urgent',
+  session_force_closed: 'urgent',
   feedback_new: 'low',
 };
 

@@ -7,6 +7,7 @@ import {
   BadgeCheck, Bell, Check, CheckCircle2, Clock3, Loader2, PlusCircle, ReceiptText, ShieldCheck, Star, Timer, UtensilsCrossed,
 } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
+import { PoweredByDineLoop } from '@/components/brand/logo';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useCart } from '@/components/providers/cart-provider';
 import { useToast } from '@/components/providers/toast-provider';
@@ -454,6 +455,7 @@ function OrderTrackingContent() {
 
         <LoyaltyCard guestToken={guestToken} className="mt-4" />
       </div>
+      <PoweredByDineLoop className="mt-8 pb-4" />
     </main>
   );
 }

@@ -12,33 +12,30 @@ export type DataAdapterConfiguration =
       restaurantId: string;
     };
 
+export function inferDataAdapterMode(env: Record<string, string | undefined>): AdapterMode {
+  const requestedMode = env.DATA_ADAPTER?.trim();
+  if (requestedMode === 'local' || requestedMode === 'supabase') return requestedMode;
+  if (requestedMode) {
+    throw new Error('DATA_ADAPTER must be either "local" or "supabase".');
+  }
+  return env.NODE_ENV === 'production' || Boolean(env.SUPABASE_SERVICE_ROLE_KEY)
+    ? 'supabase'
+    : 'local';
+}
+
 export function getConfiguredRestaurantId(
   env: Record<string, string | undefined>,
   defaultRestaurantId: string,
 ): string {
-  const requestedMode = env.DATA_ADAPTER?.trim();
-  const useSupabase =
-    requestedMode === 'supabase' ||
-    (requestedMode !== 'local' &&
-      (env.NODE_ENV === 'production' || Boolean(env.SUPABASE_SERVICE_ROLE_KEY)));
-  return useSupabase ? env.SUPABASE_RESTAURANT_ID?.trim() || defaultRestaurantId : defaultRestaurantId;
+  const mode = inferDataAdapterMode(env);
+  return mode === 'supabase' ? env.SUPABASE_RESTAURANT_ID?.trim() || defaultRestaurantId : defaultRestaurantId;
 }
 
 export function resolveDataAdapterConfiguration(
   env: Record<string, string | undefined>,
   defaultRestaurantId: string,
 ): DataAdapterConfiguration {
-  const requestedMode = env.DATA_ADAPTER?.trim();
-  if (requestedMode && requestedMode !== 'local' && requestedMode !== 'supabase') {
-    throw new Error('DATA_ADAPTER must be either "local" or "supabase".');
-  }
-
-  const mode =
-    requestedMode === 'local' || requestedMode === 'supabase'
-      ? requestedMode
-      : env.NODE_ENV === 'production' || Boolean(env.SUPABASE_SERVICE_ROLE_KEY)
-        ? 'supabase'
-        : 'local';
+  const mode = inferDataAdapterMode(env);
   const restaurantId = getConfiguredRestaurantId(env, defaultRestaurantId);
 
   if (mode === 'local') return { mode, restaurantId };

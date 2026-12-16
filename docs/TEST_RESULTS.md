@@ -81,7 +81,7 @@ Status: **Not run (no project configured)** - no migration was applied and no Su
 
 ## 6. Real-device test checklist (pending physical devices)
 
-Status: **Pending** — no physical smartphones, printer, or external Razorpay test account were available. Run this checklist before any café pilot (full version in `docs/FINAL_IMPLEMENTATION_REPORT.md` §6):
+Status: **Pending** — no physical smartphones, printer, or external Razorpay test account were available. Run this checklist before any café pilot (see `docs/DINELOOP_FULL_PROJECT_AUDIT.md` § QA readiness):
 
 - [ ] Sign in at `/login` as owner, manager and kitchen; confirm `/admin`, `/setup` and `/kitchen` load for the right roles and show the access screen for the wrong ones.
 - [ ] Sign out and confirm the browser can no longer load staff data (APIs return 401).

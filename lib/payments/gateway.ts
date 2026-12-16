@@ -87,19 +87,35 @@ function hmacHex(secret: string, body: string) {
   return createHmac('sha256', secret).update(body).digest('hex');
 }
 
+function getSimulatorSecret(env: Record<string, string | undefined> = process.env): string {
+  return (env.PAYMENT_SIMULATOR_SECRET ?? '').trim();
+}
+
+function requireSimulatorSecret(env: Record<string, string | undefined> = process.env): string {
+  const secret = getSimulatorSecret(env);
+  if (!secret) {
+    throw new DomainError(
+      'PAYMENT_CONFIG',
+      'PAYMENT_SIMULATOR_SECRET is required to use the local payment simulator.',
+      503,
+    );
+  }
+  return secret;
+}
+
 /**
  * Signs a simulator event exactly the way the simulator webhook verifier
  * expects. Server-only; never expose the secret to the browser.
  */
 export function simulatorSignature(rawBody: string) {
-  const secret = process.env.PAYMENT_SIMULATOR_SECRET || 'tableflow-local-simulator';
-  return hmacHex(secret, rawBody);
+  return hmacHex(requireSimulatorSecret(), rawBody);
 }
 
-/** Deterministic, sandbox-only simulator used when no Razorpay credentials exist. */
+/** Deterministic, sandbox-only simulator used only in local demo mode. */
 export const simulatorGateway: PaymentGateway = {
   kind: 'local_simulator',
   async createOrder(input) {
+    requireSimulatorSecret();
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 100) {
       throw new DomainError('VALIDATION_ERROR', 'Amount must be at least ₹1.', 400);
     }
@@ -110,11 +126,13 @@ export const simulatorGateway: PaymentGateway = {
     };
   },
   verifyCheckout(orderId, paymentId, signature) {
-    const secret = process.env.PAYMENT_SIMULATOR_SECRET || 'tableflow-local-simulator';
+    const secret = getSimulatorSecret();
+    if (!secret) return false;
     return equalHex(hmacHex(secret, `${orderId}|${paymentId}`), signature);
   },
   verifyWebhook(rawBody, signature) {
-    const secret = process.env.PAYMENT_SIMULATOR_SECRET || 'tableflow-local-simulator';
+    const secret = getSimulatorSecret();
+    if (!secret) return false;
     return equalHex(hmacHex(secret, rawBody), signature);
   },
 };

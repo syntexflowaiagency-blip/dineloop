@@ -7,6 +7,7 @@ import {
   Banknote, CheckCircle2, CircleAlert, CreditCard, Download, ExternalLink, FileText, Loader2, Printer, ReceiptText, RefreshCw, ShieldCheck, Star, XCircle,
 } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
+import { PoweredByDineLoop } from '@/components/brand/logo';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { useToast } from '@/components/providers/toast-provider';
 import { LoyaltyCard } from '@/components/customer/loyalty-card';
@@ -757,6 +758,7 @@ function BillContent() {
           <Button asChild variant="ghost"><Link href={`/menu/${snapshot.restaurant.slug}${backSuffix}`}><ExternalLink size={15} /> Order more</Link></Button>
         </div>
       </div>
+      <PoweredByDineLoop className="mt-8 pb-4" />
     </main>
   );
 }

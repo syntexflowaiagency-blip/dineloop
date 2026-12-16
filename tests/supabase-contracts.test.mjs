@@ -131,3 +131,27 @@ test('optimistic updates stop after five conflicts', async () => {
   assert.equal(result, null);
   assert.equal(attempts, 5);
 });
+
+test('Service-role grant migration opens server access and keeps client roles locked out', async () => {
+  const sql = await readFile(
+    new URL('../supabase/migrations/0010_service_role_grants.sql', import.meta.url),
+    'utf8',
+  );
+  assert.match(sql, /revoke all on public\.%I from anon, authenticated/i);
+  assert.match(sql, /grant select, insert, update, delete on public\.%I to service_role/i);
+  assert.match(sql, /tablename <> 'staff_login_rate_limits'/i);
+  assert.match(sql, /revoke all on public\.staff_login_rate_limits from anon, authenticated, service_role/i);
+});
+
+test('production cut-over migration deletes the demo tenant without dropping real data', async () => {
+  const sql = await readFile(
+    new URL('../supabase/migrations/0009_remove_demo_tenant.sql', import.meta.url),
+    'utf8',
+  );
+  assert.match(sql, /delete from public\.restaurants/i);
+  assert.match(sql, /rest_olive_kitchen/);
+  assert.doesNotMatch(sql, /^\s*drop\s+table/im);
+  assert.doesNotMatch(sql, /^\s*truncate/im);
+  assert.match(sql, /alter publication supabase_realtime drop table public\.app_states/i);
+  assert.match(sql, /revoke all on public\.app_states from anon, authenticated/i);
+});

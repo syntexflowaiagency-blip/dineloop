@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
+import { isPaymentSimulatorAllowed } from '@/lib/auth/demo-mode';
 import { DomainError } from '@/lib/domain/rules';
 import type { Mutation } from '@/lib/domain/reducer';
 import { getGateway, razorpayConfig, assertRazorpayGatewayUsable } from '@/lib/payments/gateway';
@@ -61,6 +62,12 @@ export async function POST(request: Request) {
     const snapshot = await adapter.getSnapshot();
     const intent = snapshot.paymentIntents.find((entry) => entry.gatewayOrderId === orderId);
     if (!intent) throw new DomainError('NOT_FOUND', 'Payment request not found.', 404);
+    if (
+      intent.gateway === 'local_simulator' &&
+      !isPaymentSimulatorAllowed(process.env, adapter.name)
+    ) {
+      throw new DomainError('NOT_FOUND', 'Payment simulator is disabled.', 404);
+    }
 
     const gateway = getGateway(intent.gateway);
     if (!gateway.verifyCheckout(orderId, paymentId, signature)) {

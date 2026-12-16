@@ -1,0 +1,369 @@
+#!/usr/bin/env node
+/**
+ * Add a new café tenant. LOCAL FIRST: with no flags this only writes files.
+ * Nothing is pushed to Supabase or Cloudflare unless you explicitly ask.
+ *
+ * Usage:
+ *   node scripts/new-cafe.mjs --slug quill-dining --name "Quill Dining" \
+ *     --type cafe --domain quill.example.com --tables 12 \
+ *     --owner-email owner@example.com [--dry-run] [--apply] [--push-secret]
+ *
+ * Flags:
+ *   --dry-run      print the plan only; write no files and make no network calls
+ *   --apply        provision the Supabase row, snapshot and staff users (remote)
+ *   --push-secret  pipe SESSION_SECRET to `wrangler secret put` (remote)
+ *   --rotate-passwords  generate fresh staff passwords (otherwise existing ones are reused)
+ *
+ * Secrets are written only to .local/<slug>-credentials.txt (gitignored, mode 600)
+ * and are never printed to stdout/stderr.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
+  loadLocalEnv,
+  authAdmin,
+  fail,
+  parseArgs,
+  randomPassword,
+  requireEnv,
+  rest,
+  table,
+} from './lib/common.mjs';
+import {
+  buildRestaurantRow,
+  buildSnapshot,
+  buildStaffRecords,
+  slugToRestaurantId,
+} from './lib/snapshot.mjs';
+import {
+  CAFE_TYPES,
+  cafeConfigPath,
+  credentialsPath,
+  normalizeDomain,
+  readCredentials,
+  readRegistry,
+  upsertRegistryCafe,
+  writeCredentials,
+} from './lib/cafe-config.mjs';
+
+loadLocalEnv();
+
+const args = parseArgs();
+const dryRun = Boolean(args.dryRun);
+const applyRemote = Boolean(args.apply);
+const pushSecret = Boolean(args.pushSecret);
+const rotatePasswords = Boolean(args.rotatePasswords);
+const root = process.cwd();
+
+const required = (value, flag) => {
+  const result = String(value ?? '').trim();
+  if (!result) throw new Error(`Missing required --${flag}.`);
+  return result;
+};
+
+const slug = required(args.slug, 'slug').toLowerCase();
+const name = required(args.name, 'name');
+const type = String(args.type ?? '').trim().toLowerCase();
+const domain = normalizeDomain(required(args.domain, 'domain'));
+const tableCount = Number(args.tables ?? 12);
+const ownerEmailBase = required(args.ownerEmail, 'owner-email').trim().toLowerCase();
+const worker = `dineloop-${slug}`;
+const restaurantId = slugToRestaurantId(slug);
+
+if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 60) {
+  throw new Error('Slug must use lowercase letters, numbers and single hyphens (max 60 chars).');
+}
+if (!CAFE_TYPES.includes(type)) {
+  throw new Error(`--type must be one of: ${CAFE_TYPES.join(', ')}.`);
+}
+if (!Number.isInteger(tableCount) || tableCount < 1 || tableCount > 200) {
+  throw new Error('--tables must be an integer between 1 and 200.');
+}
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmailBase)) {
+  throw new Error('--owner-email must be a valid email address.');
+}
+
+const [localPart, emailDomain] = ownerEmailBase.split('@');
+const emails = {
+  owner: `${localPart}+${slug}@${emailDomain}`,
+  manager: `${localPart}+${slug}-manager@${emailDomain}`,
+  kitchen: `${localPart}+${slug}-kitchen@${emailDomain}`,
+};
+
+function rootSupabaseUrl() {
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    return process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/$/, '');
+  }
+  const target = path.join(root, 'wrangler.jsonc');
+  if (!fs.existsSync(target)) return '';
+  const cleaned = fs.readFileSync(target, 'utf8').split(/\r?\n/)
+    .filter((line) => !/^\s*\/\//.test(line)).join('\n');
+  return String(JSON.parse(cleaned)?.vars?.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
+}
+
+const supabaseUrl = rootSupabaseUrl();
+const configPath = cafeConfigPath(root, slug);
+const credentialFile = credentialsPath(root, slug);
+const existing = readCredentials(credentialFile);
+const registry = readRegistry(root);
+const prior = registry.cafes.find((cafe) => cafe.slug === slug);
+
+const reused = existing && !rotatePasswords;
+const passwords = {
+  owner: reused && existing.accounts.owner?.password ? existing.accounts.owner.password : randomPassword(30),
+  manager: reused && existing.accounts.manager?.password ? existing.accounts.manager.password : randomPassword(30),
+  kitchen: reused && existing.accounts.kitchen?.password ? existing.accounts.kitchen.password : randomPassword(30),
+};
+const sessionSecret = reused && existing.sessionSecret ? existing.sessionSecret : randomPassword(48);
+
+const accounts = {
+  owner: { email: reused && existing.accounts.owner?.email ? existing.accounts.owner.email : emails.owner, password: passwords.owner },
+  manager: { email: reused && existing.accounts.manager?.email ? existing.accounts.manager.email : emails.manager, password: passwords.manager },
+  kitchen: { email: reused && existing.accounts.kitchen?.email ? existing.accounts.kitchen.email : emails.kitchen, password: passwords.kitchen },
+};
+
+const fulfilmentModes = {
+  restaurant: ['table'],
+  cafe: ['counter'],
+  bakery: ['pickup'],
+}[type];
+
+const configText = `{
+  // DineLoop Worker for ${name} (${type}). Generated by scripts/new-cafe.mjs.
+  // Secrets belong in .local/${slug}-credentials.txt and wrangler secret put.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "${worker}",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  // custom domain route for this café
+  "routes": ["${domain}/*"],
+  "vars": {
+    "DATA_ADAPTER": "supabase",
+    "TF_DEMO_AUTH": "off",
+    "NEXT_PUBLIC_SUPABASE_URL": "${supabaseUrl}",
+    "SUPABASE_RESTAURANT_ID": "${restaurantId}",
+    "PUBLIC_APP_URL": "https://${domain}"
+  },
+  "keep_vars": true
+}
+`;
+
+const summary = () => table(['item', 'value'], [
+  ['slug', slug],
+  ['name', name],
+  ['type', type],
+  ['domain', domain],
+  ['worker', worker],
+  ['restaurant id', restaurantId],
+  ['tables', String(tableCount)],
+  ['supabase url', supabaseUrl || '(from .env.local when --apply is used)'],
+  ['owner email', accounts.owner.email],
+  ['manager email', accounts.manager.email],
+  ['kitchen email', accounts.kitchen.email],
+  ['credentials', path.relative(root, credentialFile)],
+  ['worker config', path.relative(root, configPath)],
+  ['passwords', reused ? 'reused from existing credentials file' : 'generated (never printed)'],
+  ['session secret', reused ? 'reused from existing credentials file' : 'generated (never printed)'],
+]);
+
+async function listAuthUsers() {
+  const users = [];
+  for (let page = 1; page <= 20; page += 1) {
+    const result = await authAdmin(`users?page=${page}&per_page=200`);
+    if (!result.ok) fail(`list auth users (page ${page})`, result);
+    const batch = result.json?.users ?? [];
+    users.push(...batch);
+    if (batch.length < 200) break;
+  }
+  return users;
+}
+
+async function ensureAuthUser({ email, password, displayName, role }) {
+  const users = await listAuthUsers();
+  const found = users.find((entry) => String(entry.email ?? '').toLowerCase() === email);
+  if (found) {
+    if (rotatePasswords) {
+      const updated = await authAdmin(`users/${found.id}`, { method: 'PUT', body: { password } });
+      if (!updated.ok) fail(`rotate password for ${email}`, updated);
+      return { id: found.id, known: true, created: false };
+    }
+    return { id: found.id, known: false, created: false };
+  }
+  const created = await authAdmin('users', {
+    method: 'POST',
+    body: { email, password, email_confirm: true, user_metadata: { name: displayName, role } },
+  });
+  if (created.ok) return { id: created.json.id, known: true, created: true };
+  const message = `${created.json?.msg ?? ''} ${created.json?.message ?? ''}`;
+  if (created.status === 422 || /already/i.test(message)) {
+    const retry = await listAuthUsers();
+    const existingUser = retry.find((entry) => String(entry.email ?? '').toLowerCase() === email);
+    if (existingUser) return { id: existingUser.id, known: false, created: false };
+  }
+  fail(`create auth user ${email}`, created);
+  return null;
+}
+
+async function applyRemoteProvisioning() {
+  requireEnv('NEXT_PUBLIC_SUPABASE_URL');
+  requireEnv('SUPABASE_SERVICE_ROLE_KEY');
+
+  const existingTenant = await rest(
+    `restaurants?select=id,slug&or=(id.eq.${encodeURIComponent(restaurantId)},slug.eq.${encodeURIComponent(slug)})`,
+  );
+  if (!existingTenant.ok) fail('read restaurants', existingTenant);
+  const tenantExists = (existingTenant.json ?? []).length > 0;
+
+  const existingState = await rest(`app_states?select=version&restaurant_id=eq.${encodeURIComponent(restaurantId)}`);
+  if (!existingState.ok) fail('read app_states', existingState);
+  const stateExists = (existingState.json ?? []).length > 0;
+
+  const snapshot = buildSnapshot({
+    restaurantId,
+    slug,
+    name,
+    tableCount,
+    menu: { categories: [], items: [], groups: [] },
+    businessType: type,
+    tagline: type === 'bakery' ? 'Baked fresh, picked up warm.' : type === 'restaurant' ? 'Good food, served simply.' : 'Freshly brewed, served with care.',
+    email: accounts.owner.email,
+    staff: buildStaffRecords(name),
+  });
+  snapshot.restaurant.fulfilmentModes = fulfilmentModes;
+
+  const upsertRestaurant = await rest('restaurants?on_conflict=id', {
+    method: 'POST',
+    body: [buildRestaurantRow(snapshot)],
+    prefer: 'resolution=merge-duplicates,return=representation',
+  });
+  if (!upsertRestaurant.ok) fail('upsert restaurant', upsertRestaurant);
+
+  if (stateExists) {
+    console.log(`app_states already provisioned for ${restaurantId}; snapshot left untouched.`);
+  } else {
+    const inserted = await rest('app_states', {
+      method: 'POST',
+      body: [{ restaurant_id: restaurantId, data: snapshot, version: snapshot.version, updated_at: snapshot.generatedAt }],
+      prefer: 'return=representation',
+    });
+    if (!inserted.ok) fail('insert app_states', inserted);
+  }
+
+  const plan = [
+    { role: 'owner', email: accounts.owner.email, password: passwords.owner, displayName: `${name} Owner` },
+    { role: 'manager', email: accounts.manager.email, password: passwords.manager, displayName: `${name} Manager` },
+    { role: 'kitchen', email: accounts.kitchen.email, password: passwords.kitchen, displayName: `${name} Kitchen` },
+  ];
+  const remoteAccounts = [];
+  for (const account of plan) {
+    remoteAccounts.push({ ...account, ...(await ensureAuthUser(account)) });
+  }
+
+  const staffRows = snapshot.staff.map((member) => {
+    const account = remoteAccounts.find((entry) => entry.role === member.role);
+    return {
+      id: member.id,
+      restaurant_id: restaurantId,
+      name: member.name,
+      role: member.role,
+      account_status: 'active',
+      auth_user_id: account?.id ?? null,
+    };
+  });
+  const upsertStaff = await rest('staff?on_conflict=id', {
+    method: 'POST',
+    body: staffRows,
+    prefer: 'resolution=merge-duplicates,return=representation',
+  });
+  if (!upsertStaff.ok) fail('upsert staff', upsertStaff);
+
+  return {
+    tenantExists,
+    stateExists,
+    authCreated: remoteAccounts.filter((entry) => entry.created).length,
+  };
+}
+
+function pushWorkerSecret() {
+  const secret = existing?.sessionSecret || sessionSecret;
+  const command = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const relativeConfig = path.relative(root, configPath).replace(/\\/g, '/');
+  const result = spawnSync(
+    command,
+    ['wrangler', 'secret', 'put', 'SESSION_SECRET', '--name', worker, '--config', relativeConfig],
+    { cwd: root, input: `${secret}\n`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  const sanitize = (text) => String(text ?? '').split(secret).join('[redacted]').trim();
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`wrangler secret put failed (${result.status}): ${sanitize(result.stderr || result.stdout)}`);
+  }
+  console.log(`SESSION_SECRET pushed to Worker ${worker}.`);
+}
+
+async function main() {
+  if (dryRun) {
+    console.log('DRY RUN - no files written, no network calls made.');
+    console.log(summary());
+    console.log('\nRemote actions you would run explicitly:');
+    console.log(`  node scripts/new-cafe.mjs ... --apply`);
+    console.log(`  node scripts/new-cafe.mjs ... --push-secret`);
+    return;
+  }
+
+  const previousText = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
+  if (previousText !== configText) {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, configText, 'utf8');
+  }
+
+  const credentialsForFile = {
+    slug,
+    restaurantId,
+    sessionSecret,
+    generatedAt: existing?.generatedAt,
+    accounts: {
+      owner: { email: accounts.owner.email, password: passwords.owner },
+      manager: { email: accounts.manager.email, password: passwords.manager },
+      kitchen: { email: accounts.kitchen.email, password: passwords.kitchen },
+    },
+  };
+  writeCredentials(credentialFile, credentialsForFile);
+
+  const entry = upsertRegistryCafe(root, {
+    slug,
+    name,
+    type,
+    domain,
+    worker,
+    restaurantId,
+    config: path.relative(root, configPath).replace(/\\/g, '/'),
+    credentials: path.relative(root, credentialFile).replace(/\\/g, '/'),
+    secretPushed: prior?.secretPushed ?? false,
+    lastHealth: prior?.lastHealth ?? null,
+  });
+
+  console.log(summary());
+  console.log(`\nLocal files ready: ${entry.config}, ${entry.credentials}`);
+
+  if (applyRemote) {
+    const result = await applyRemoteProvisioning();
+    console.log(`\nSupabase provisioning: restaurant row ${result.tenantExists ? 'already existed' : 'created'}, snapshot ${result.stateExists ? 'preserved' : 'created'}, auth users created ${result.authCreated}.`);
+  } else {
+    console.log('\nSupabase NOT touched. When ready, re-run with --apply, then --push-secret.');
+  }
+
+  if (pushSecret) {
+    pushWorkerSecret();
+    upsertRegistryCafe(root, { slug, secretPushed: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(`new-cafe failed: ${error.message}`);
+  process.exitCode = 1;
+});

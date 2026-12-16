@@ -70,6 +70,111 @@ test.describe('DineLoop Browser E2E & Responsive Verification', () => {
     }
   });
 
+  test('post-sign-in browser redirects route owner/manager to /setup or /admin and kitchen to /kitchen', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+
+    try {
+      // Incomplete setup: owner -> /setup
+      await page.goto('/login');
+      await page.fill('input[name="username"]', 'owner');
+      await page.fill('input[name="password"]', process.env.TF_SEED_OWNER_PASSWORD || 'demo-owner-pass');
+      await page.click('button[type="submit"]');
+      await page.waitForURL((url) => url.pathname === '/setup', { timeout: 45_000 });
+
+      // Incomplete setup: manager -> /setup
+      await page.goto('/login');
+      await page.fill('input[name="username"]', 'manager');
+      await page.fill('input[name="password"]', process.env.TF_SEED_MANAGER_PASSWORD || 'demo-manager-pass');
+      await page.click('button[type="submit"]');
+      await page.waitForURL((url) => url.pathname === '/setup', { timeout: 45_000 });
+
+      // Kitchen -> /kitchen
+      await page.goto('/login');
+      await page.fill('input[name="username"]', 'kitchen');
+      await page.fill('input[name="password"]', process.env.TF_SEED_KITCHEN_PASSWORD || 'demo-kitchen-pass');
+      await page.click('button[type="submit"]');
+      await page.waitForURL((url) => url.pathname === '/kitchen', { timeout: 45_000 });
+
+      // Mark setup completed via owner mutation
+      const ownerLogin = await page.request.post('/api/auth/login', {
+        data: {
+          username: 'owner',
+          password: process.env.TF_SEED_OWNER_PASSWORD || 'demo-owner-pass',
+        },
+      });
+      expect(ownerLogin.ok()).toBeTruthy();
+      const setupSave = await page.request.post('/api/mutations', {
+        data: {
+          type: 'UPDATE_RESTAURANT_PROFILE',
+          profile: {
+            name: 'The Olive Kitchen',
+            slug: 'olive-kitchen',
+            tagline: 'Warm food, unhurried moments.',
+            logoText: 'OLIVE',
+            address: '18 Olive Street, Indiranagar, Bengaluru',
+            phone: '+91 80 4111 2244',
+            email: 'hello@olivekitchen.example',
+            gstin: '',
+          },
+        },
+      });
+      expect(setupSave.ok()).toBeTruthy();
+
+      // Completed setup: owner -> /admin
+      await page.goto('/login');
+      await page.fill('input[name="username"]', 'owner');
+      await page.fill('input[name="password"]', process.env.TF_SEED_OWNER_PASSWORD || 'demo-owner-pass');
+      await page.click('button[type="submit"]');
+      await page.waitForURL((url) => url.pathname === '/admin', { timeout: 45_000 });
+
+      // Completed setup: manager -> /admin
+      await page.goto('/login');
+      await page.fill('input[name="username"]', 'manager');
+      await page.fill('input[name="password"]', process.env.TF_SEED_MANAGER_PASSWORD || 'demo-manager-pass');
+      await page.click('button[type="submit"]');
+      await page.waitForURL((url) => url.pathname === '/admin', { timeout: 45_000 });
+
+      // Landing page footer shows completed venue name
+      await page.goto('/');
+      await expect(page.locator('footer')).toContainText('The Olive Kitchen');
+    } finally {
+      await page.request.post('/api/auth/login', {
+        data: {
+          username: 'owner',
+          password: process.env.TF_SEED_OWNER_PASSWORD || 'demo-owner-pass',
+        },
+      });
+      await page.request.post('/api/mutations', { data: { type: 'RESET' } });
+      await context.close();
+    }
+  });
+
+  test('Table 9 requires its current QR and accepts orders from its valid QR URL', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Scan. Order. Come back.' })).toBeVisible();
+    await expect(page.getByText('Guest? Scan the QR code on your table.')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Open customer/i })).toHaveCount(0);
+
+    const demoResponse = await page.goto('/demo');
+    expect(demoResponse?.status()).toBe(404);
+
+    await page.goto('/cart?table=9');
+    await expect(page.getByText('Verify your table before placing the order')).toBeVisible();
+    await expect(page.getByText(/Scan the current QR code at your table/i)).toBeVisible();
+
+    await page.goto(tableUrls[9]);
+    await expect(page.getByText('Table T9 · Change')).toBeVisible();
+    await page.getByLabel('Add Chocolate Brownie').first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: /Add to cart/i }).click();
+
+    await page.goto(`/cart${new URL(tableUrls[9], 'http://localhost').search}`);
+    await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
+    await page.getByRole('button', { name: 'Place order' }).click();
+    await page.waitForURL(/\/orders\/.+\?table=9&k=[^&]+&placed=1/, { timeout: 20_000 });
+  });
+
   test('complete guest order -> kitchen -> not yet -> admin serve -> customer receive -> cash confirm -> review lifecycle', async ({ browser }) => {
     test.setTimeout(300_000);
     const customerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
 import { getStaffSession } from '@/lib/auth';
+import { isDemoResetAllowed } from '@/lib/auth/demo-mode';
 import { authorizeMutation } from '@/lib/auth/permissions';
 import type { Mutation } from '@/lib/domain/reducer';
+import { DomainError } from '@/lib/domain/rules';
 import { errorResponse } from '@/lib/server/respond';
 import { customerScopeForGuest, customerScopeFromRequest, assertGuestMutationScope, sanitizeSnapshotForViewer } from '@/lib/server/scope';
 import { matchesQrToken } from '@/lib/domain/qr-token';
@@ -34,6 +36,13 @@ export async function POST(request: Request) {
     );
 
     const adapter = await getAdapter();
+    if (authorized.type === 'RESET' && !isDemoResetAllowed(process.env, adapter.name)) {
+      throw new DomainError(
+        'FORBIDDEN_DEMO_ACTION',
+        'Demo reset is disabled in production and when using Supabase.',
+        403,
+      );
+    }
     let before: Awaited<ReturnType<typeof adapter.getSnapshot>> | null = null;
     if (!session) {
       before = await adapter.getSnapshot();

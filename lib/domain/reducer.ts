@@ -17,6 +17,7 @@ import {
   payableOrderForDirectBill,
   payableSessionOrders,
   priceCartLine,
+  sessionBill,
   type OrderAction,
 } from './rules';
 import { createSeedSnapshot, DEMO_RESTAURANT_ID } from './seed';
@@ -124,7 +125,7 @@ export type Mutation =
   | { type: 'UPSERT_TABLE'; role: Role; table: RestaurantTable }
   | { type: 'REGENERATE_TABLE_QR_TOKEN'; role: Role; tableId: string }
   | { type: 'DELETE_TABLE'; role: Role; tableId: string }
-  | { type: 'CLOSE_SESSION'; role: Role; sessionId: string }
+  | { type: 'CLOSE_SESSION'; role: Role; sessionId: string; forceReason?: string }
   | { type: 'UPDATE_SETTINGS'; role: Role; settings: RestaurantSettings }
   | { type: 'UPSERT_STAFF'; role: Role; staff: StaffRecord }
   | { type: 'UPSERT_CUSTOMER'; role: Role; customer: CustomerRecord }
@@ -322,6 +323,18 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
 
   switch (mutation.type) {
     case 'RESET': {
+      const env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {};
+      if (
+        input.adapter === 'supabase' ||
+        env.DATA_ADAPTER?.trim() === 'supabase' ||
+        env.NODE_ENV === 'production'
+      ) {
+        throw new DomainError(
+          'FORBIDDEN_DEMO_ACTION',
+          'Demo reset is disabled in production and when using Supabase.',
+          403,
+        );
+      }
       return createSeedSnapshot();
     }
 
@@ -1290,9 +1303,41 @@ export function reduceMutation(input: Snapshot, mutation: Mutation): Snapshot {
         (order) => order.sessionId === session.id && ['new', 'preparing', 'ready'].includes(order.status),
       );
       if (active) throw new DomainError('CONFLICT', 'There are still active orders on this table.', 409);
+
+      const bill = sessionBill(snapshot, session.id);
+      const forceReason = typeof mutation.forceReason === 'string' ? mutation.forceReason.trim() : '';
+      if (bill.amountPaise > 0) {
+        if (mutation.role !== 'manager' && mutation.role !== 'owner') {
+          throw new DomainError('FORBIDDEN', 'Only a manager or owner can force-close an unpaid table.', 403);
+        }
+        if (forceReason.length < 5) {
+          throw new DomainError(
+            mutation.forceReason !== undefined ? 'VALIDATION_ERROR' : 'CONFLICT',
+            'Cannot close an unpaid table while an amount is due. Provide a forceReason (min 5 characters) to override.',
+            mutation.forceReason !== undefined ? 400 : 409,
+          );
+        }
+      }
+
       session.status = 'closed';
       session.closedAt = new Date().toISOString();
       session.closedBy = mutation.role;
+      if (bill.amountPaise > 0) {
+        const cleanReason = forceReason.slice(0, 300);
+        session.forceClosedReason = cleanReason;
+        session.forceClosedAmountPaise = bill.amountPaise;
+        const table = snapshot.tables.find((entry) => entry.id === session.tableId);
+        const label = table ? table.label : session.tableId;
+        emitNotification(snapshot, {
+          event: 'session_force_closed',
+          priority: 'urgent',
+          title: `Unpaid table force-closed · ${label}`,
+          body: `${mutation.role} force-closed ${label} with ${formatINR(bill.amountPaise)} due. Reason: ${cleanReason}`,
+          roles: ['owner', 'manager'],
+          tableId: session.tableId,
+          dedupeKey: `session-force-close:${session.id}`,
+        });
+      }
       return nextVersion(snapshot);
     }
 

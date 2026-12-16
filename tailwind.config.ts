@@ -39,6 +39,8 @@ const config: Config = {
       },
       fontFamily: {
         sans: ['var(--font-manrope)', 'Manrope', 'system-ui', 'sans-serif'],
+        serif: ['var(--font-fraunces)', 'Fraunces', 'Georgia', 'serif'],
+        display: ['var(--font-fraunces)', 'Fraunces', 'Georgia', 'serif'],
       },
       borderRadius: {
         card: '14px',

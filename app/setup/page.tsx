@@ -14,10 +14,12 @@ import {
   Utensils,
 } from 'lucide-react';
 import { DemoBanner } from '@/components/layout/demo-banner';
+import { Logo } from '@/components/brand/logo';
 import { useTableFlow } from '@/components/providers/snapshot-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Label, Textarea } from '@/components/ui/input';
+import { isDemoBannerVisible } from '@/lib/auth/demo-mode';
 import type { RestaurantProfile } from '@/lib/domain/types';
 import { DEFAULT_THEME } from '@/lib/setup/colors';
 import { MENU_CSV_TEMPLATE, parseMenuCsv } from '@/lib/setup/csv';
@@ -61,7 +63,10 @@ export default function SetupPage() {
 
   const parsedMenu = useMemo(() => (csv.trim() ? parseMenuCsv(csv) : null), [csv]);
   const customerTable = snapshot?.tables.find((table) => table.tableNumber === tableNumber);
-  const customerUrl = `${origin}/menu/${profile?.slug ?? snapshot?.restaurant.slug ?? 'olive-kitchen'}?table=${tableNumber}${customerTable ? `&k=${encodeURIComponent(customerTable.qrToken)}` : ''}`;
+  const customerUrl =
+    origin && customerTable?.active && customerTable.qrToken
+      ? `${origin}/menu/${profile?.slug ?? snapshot?.restaurant.slug ?? 'olive-kitchen'}?table=${tableNumber}&k=${encodeURIComponent(customerTable.qrToken)}`
+      : '';
 
   async function run(label: string, mutation: Parameters<typeof mutate>[0]) {
     setBusy(label);
@@ -179,6 +184,11 @@ export default function SetupPage() {
     downloadFile(`${snapshot.restaurant.slug}-setup.json`, JSON.stringify(config, null, 2), 'application/json');
   }
 
+  const demoVisible = isDemoBannerVisible({
+    NODE_ENV: process.env.NODE_ENV,
+    NEXT_PUBLIC_DEMO_MODE: process.env.NEXT_PUBLIC_DEMO_MODE,
+  });
+
   if (!snapshot || !profile) {
     return <main className="min-h-screen bg-surface p-8 text-sm text-muted">Loading café setup…</main>;
   }
@@ -189,10 +199,13 @@ export default function SetupPage() {
       <div className="mx-auto max-w-5xl px-4 py-8 md:px-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <Link href="/" className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-ink">
-              <ArrowLeft size={14} /> Back to demo home
+            <Link href={demoVisible ? '/demo' : '/admin'} className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-ink">
+              <ArrowLeft size={14} /> {demoVisible ? 'Back to demo home' : 'Back to admin'}
             </Link>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink">Café setup</h1>
+            <div className="mt-3 flex items-center gap-3">
+              <Logo variant="mark" theme="auto" size={36} />
+              <h1 className="text-3xl font-semibold tracking-tight text-ink">Café setup</h1>
+            </div>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
               Configure this deployment for a real café: details, tables, logo and a menu CSV. A neutral DineLoop identity is used by default; choose a brand preset in Settings → Appearance, and switch light, dark or system mode from the top bar. Everything saves to the shared demo state.
             </p>
@@ -268,11 +281,14 @@ export default function SetupPage() {
 
               <div className="mt-6 rounded-xl bg-surface p-4 text-sm">
                 <div className="font-semibold text-ink">Guest menu link</div>
-                <div className="mt-1 break-all text-muted">{customerUrl || `/menu/${profile.slug}?table=${tableNumber}`}</div>
+                <div className="mt-1 break-all text-muted">
+                  {customerUrl || 'Save the table layout to generate a verified QR link.'}
+                </div>
                 <Button
                   size="sm"
                   variant="ghost"
                   className="mt-2"
+                  disabled={!customerUrl}
                   onClick={() => void navigator.clipboard?.writeText(customerUrl)}
                 >
                   <Copy size={13} /> Copy link
@@ -290,6 +306,7 @@ export default function SetupPage() {
                 <div>
                   <div className="flex h-44 items-center justify-center overflow-hidden rounded-card border border-line bg-card">
                     {logoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={logoUrl} alt="Uploaded café logo" className="h-full w-full object-contain p-3" />
                     ) : (
                       <span className="text-2xl font-bold tracking-widest text-forestText">{profile.logoText.slice(0, 4) || 'LOGO'}</span>
@@ -427,7 +444,7 @@ export default function SetupPage() {
             <Card className="p-5 md:p-7">
               <SectionTitle title="Ready for service" description="Your café identity, logo, tables and menu are saved in the shared demo state. Choose light or dark at any time from the top bar." />
               <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                <LaunchCard href={customerUrl} title="Guest menu" description="Open the table menu with the new branding." />
+                <LaunchCard href={customerUrl || null} title="Guest menu" description="Open the table menu with the current QR token." />
                 <LaunchCard href="/admin" title="Admin" description="Orders, table requests, menu and analytics." />
                 <LaunchCard href="/kitchen" title="Kitchen" description="Live preparation display." />
               </div>
@@ -439,9 +456,11 @@ export default function SetupPage() {
           )}
         </div>
 
-        <p className="mt-8 text-xs text-muted">
-          Demo mode: role switching is not authentication. For production use, add Supabase Auth, RLS-verified staff membership, and a real logo/asset upload path.
-        </p>
+        {demoVisible && (
+          <p className="mt-8 text-xs text-muted">
+            Demo mode: role switching is not authentication. For production use, add Supabase Auth, RLS-verified staff membership, and a real logo/asset upload path.
+          </p>
+        )}
       </div>
     </main>
   );
@@ -485,12 +504,19 @@ function StepActions({
   );
 }
 
-function LaunchCard({ href, title, description }: { href: string; title: string; description: string }) {
-  return (
-    <Link href={href} className="rounded-card border border-line bg-card p-5 transition-colors hover:border-forest/40">
+function LaunchCard({ href, title, description }: { href: string | null; title: string; description: string }) {
+  const content = (
+    <>
       <div className="text-sm font-semibold text-ink">{title}</div>
-      <p className="mt-1 text-xs text-muted">{description}</p>
+      <p className="mt-1 text-xs text-muted">{href ? description : 'Save an active table to generate its verified QR link.'}</p>
+    </>
+  );
+  return href ? (
+    <Link href={href} className="rounded-card border border-line bg-card p-5 transition-colors hover:border-forest/40">
+      {content}
     </Link>
+  ) : (
+    <div className="rounded-card border border-line bg-card p-5">{content}</div>
   );
 }
 

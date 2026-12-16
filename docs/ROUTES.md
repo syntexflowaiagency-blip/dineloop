@@ -49,7 +49,7 @@ Café setup mutations are owner/manager-only in the demo permission matrix. `IMP
 ## URL conventions
 
 - Table numbers are numeric (`7`); display labels are `T7`.
-- Customer menu URL: `/menu/olive-kitchen?table=7`.
+- Customer menu URL: `/menu/olive-kitchen?table=7&k=<table-token>`; open the menu by scanning the current table QR code.
 - Item detail uses a modal deep-link: `?item=<menuItemId>`; no separate item route is rendered.
 - Order IDs in URLs are database UUIDs; order numbers (`#104`) are shown in the UI.
 - API responses use JSON; domain errors include `{ error: { code, message } }`.
@@ -59,4 +59,4 @@ Café setup mutations are owner/manager-only in the demo permission matrix. `IMP
 - Customer flows keep `table` in the query across cart/order/bill/feedback.
 - Admin and kitchen use a persistent demo role cookie to drive role-aware affordances.
 - Kitchen layout never renders customer/admin navigation.
-- If a table query is missing or inactive, customer routes fall back to the saved/default table (`T7`) or show an inline table picker when the active table is invalid.
+- Customer table data and orders require the current QR token; a missing, stale or mismatched token must be resolved by scanning/reprinting the current QR code.

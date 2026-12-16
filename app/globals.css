@@ -27,7 +27,7 @@ html[data-brand='restaurant'] {
   --tf-card: 255 255 255;
   --tf-line: 221 233 225;
   --tf-ink: 15 42 32;
-  --tf-muted: 95 122 110;
+  --tf-muted: 82 109 96;
   --border: #dde9e1;
   color-scheme: light;
 }
@@ -42,7 +42,7 @@ html[data-brand='cafe'] {
   --tf-card: 255 255 255;
   --tf-line: 234 223 210;
   --tf-ink: 41 37 36;
-  --tf-muted: 139 122 107;
+  --tf-muted: 115 99 86;
   --border: #eadfd2;
   color-scheme: light;
 }
@@ -57,7 +57,7 @@ html[data-brand='bakery'] {
   --tf-card: 255 255 255;
   --tf-line: 243 221 232;
   --tf-ink: 63 29 43;
-  --tf-muted: 155 113 131;
+  --tf-muted: 132 91 110;
   --border: #f3dde8;
   color-scheme: light;
 }
@@ -257,3 +257,9 @@ html[data-theme='dark'] .text-\[\#7a551c\] {
     display: none !important;
   }
 }
+
+/* Logo theme switching for <Logo theme="auto" /> (follows html[data-theme]). */
+.logo-theme-light { display: inline-flex; }
+.logo-theme-dark { display: none; }
+html[data-theme='dark'] .logo-theme-light { display: none; }
+html[data-theme='dark'] .logo-theme-dark { display: inline-flex; }

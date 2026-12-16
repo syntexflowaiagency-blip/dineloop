@@ -1,0 +1,19 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Minimal, production-focused project config.
+  //
+  // Only properties declared here are pushed by `supabase config push`;
+  // everything else keeps the remote project's own value. The full local-stack
+  // config can be regenerated with `supabase init --force` when local Supabase
+  // development is needed.
+  "project_id": "Dineloop",
+
+  "auth": {
+    // DineLoop staff accounts are created by an operator with the service role.
+    // Public signup must stay closed so strangers cannot create Auth users.
+    "enable_signup": false,
+    "enable_anonymous_sign_ins": false,
+    "enable_manual_linking": false,
+    "minimum_password_length": 12
+  }
+}

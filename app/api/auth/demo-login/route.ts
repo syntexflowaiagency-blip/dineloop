@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { demoAuthEnabled } from '@/lib/auth';
+import { resolvePostLoginRedirect, sanitizeNextPath } from '@/lib/auth/redirect';
 import { issueSession, sessionCookie } from '@/lib/auth/session';
+import { getAdapter } from '@/lib/data';
 import type { StaffRole } from '@/lib/domain/types';
 
 export const dynamic = 'force-dynamic';
@@ -15,11 +17,11 @@ const DEMO_ROLES: StaffRole[] = ['owner', 'manager', 'kitchen'];
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const requested = (url.searchParams.get('role') ?? 'manager') as StaffRole;
-  const nextParam = url.searchParams.get('next') ?? '/admin';
-  const next = nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/admin';
+  const rawNext = url.searchParams.get('next');
+  const fallbackNext = sanitizeNextPath(rawNext) ?? '/admin';
 
   if (!(await demoAuthEnabled()) || !DEMO_ROLES.includes(requested)) {
-    return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(next)}`, url.origin), 303);
+    return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(fallbackNext)}`, url.origin), 303);
   }
 
   const { findAccountByUsername } = await import('@/lib/auth/accounts');
@@ -28,8 +30,14 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL('/login', url.origin), 303);
   }
 
-  const { token } = await issueSession(account);
-  const response = NextResponse.redirect(new URL(next, url.origin), 303);
+  const [{ token }, adapter] = await Promise.all([issueSession(account), getAdapter()]);
+  const snapshot = await adapter.getSnapshot();
+  const redirectTo = resolvePostLoginRedirect({
+    role: account.role,
+    setupCompleted: snapshot.restaurant.setupCompleted,
+    next: rawNext,
+  });
+  const response = NextResponse.redirect(new URL(redirectTo, url.origin), 303);
   response.headers.append('Set-Cookie', sessionCookie(token));
   return response;
 }

@@ -229,8 +229,9 @@ export default function AdminOverviewPage() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Good day, Manager</h1>
-          <p className="mt-1 text-sm text-muted">Live operations, ready orders, guest requests and insights for {snapshot.restaurant.name}.</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Live operations</p>
+          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-ink">Good day, Manager</h1>
+          <p className="mt-1 text-sm text-muted">Ready orders, guest requests and insights for {snapshot.restaurant.name}.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -574,13 +575,17 @@ export default function AdminOverviewPage() {
 
 function KpiCard({ icon: Icon, label, value, hint }: { icon: typeof ReceiptText; label: string; value: string; hint: string }) {
   return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between">
+    <Card className="border-t-2 border-t-forest/15 p-5">
+      <div className="flex items-start justify-between gap-3">
         <span className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</span>
-        <Icon size={17} className="text-forestText" />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/60 text-forestText">
+          <Icon size={17} aria-hidden="true" />
+        </span>
       </div>
-      <div className="mt-3 text-2xl font-semibold tracking-tight text-ink">{value}</div>
-      <div className="mt-1 text-xs text-muted">{hint}</div>
+      <div className="mt-4 font-display text-[28px] font-semibold leading-none tracking-tight text-ink tabular-nums">
+        {value}
+      </div>
+      <div className="mt-2 text-xs leading-relaxed text-muted">{hint}</div>
     </Card>
   );
 }

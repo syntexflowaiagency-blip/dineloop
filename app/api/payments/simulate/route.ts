@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/data';
+import { inferDataAdapterMode } from '@/lib/data/configuration';
 import { getStaffSession } from '@/lib/auth';
+import { isPaymentSimulatorAllowed } from '@/lib/auth/demo-mode';
 import { DomainError } from '@/lib/domain/rules';
 import { simulatorSignature } from '@/lib/payments/gateway';
 import { processPaymentWebhook } from '@/lib/payments/process';
@@ -12,11 +14,16 @@ export const dynamic = 'force-dynamic';
 /**
  * Sandbox-only shortcut used by the local simulator checkout. It builds a
  * gateway-shaped event, signs it with the simulator secret, and then runs the
- * exact same signature-verified webhook pipeline. This route refuses to run
- * unless the restaurant is configured for the local simulator.
+ * exact same signature-verified webhook pipeline. This route returns 404
+ * outside local demo mode and refuses to run unless the restaurant is
+ * configured for the local simulator.
  */
 export async function POST(request: Request) {
   try {
+    if (!isPaymentSimulatorAllowed(process.env, inferDataAdapterMode(process.env))) {
+      throw new DomainError('NOT_FOUND', 'Payment simulator is disabled.', 404);
+    }
+
     const body = (await request.json().catch(() => null)) as
       | { intentId?: string; outcome?: 'success' | 'failure' | 'pending'; eventId?: string }
       | null;
@@ -28,6 +35,9 @@ export async function POST(request: Request) {
     }
 
     const adapter = await getAdapter();
+    if (!isPaymentSimulatorAllowed(process.env, adapter.name)) {
+      throw new DomainError('NOT_FOUND', 'Payment simulator is disabled.', 404);
+    }
     const snapshot = await adapter.getSnapshot();
     const staff = await getStaffSession(request);
     if (!staff) {

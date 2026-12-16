@@ -20,6 +20,8 @@ export default function AdminTablesPage() {
   const [editing, setEditing] = useState<RestaurantTable | null>(null);
   const [qrTable, setQrTable] = useState<RestaurantTable | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<RestaurantTable | null>(null);
+  const [forceClose, setForceClose] = useState<{ table: RestaurantTable; sessionId: string; amountPaise: number } | null>(null);
+  const [forceReason, setForceReason] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toolkitOpen, setToolkitOpen] = useState(false);
   const [toolkit, setToolkit] = useState<Array<{ tableId: string; tableNumber: number; label: string; active: boolean; url: string; dataUrl: string; svgUrl?: string }>>([]);
@@ -94,15 +96,34 @@ export default function AdminTablesPage() {
     else setPageError(result.error ?? 'Could not delete table.');
   }
 
-  async function closeSession(table: RestaurantTable) {
+  async function closeSession(table: RestaurantTable, amountPaise = 0, reason?: string) {
     const session = snapshot!.sessions.find((entry) => entry.tableId === table.id && entry.status === 'open');
     if (!session) return;
+    if (amountPaise > 0 && !reason) {
+      setModalError(null);
+      setForceReason('');
+      setForceClose({ table, sessionId: session.id, amountPaise });
+      return;
+    }
     setPageError(null);
+    setModalError(null);
     setBusyId(table.id);
-    const result = await mutate({ type: 'CLOSE_SESSION', role, sessionId: session.id });
+    const result = await mutate({
+      type: 'CLOSE_SESSION',
+      role,
+      sessionId: session.id,
+      ...(reason ? { forceReason: reason } : {}),
+    });
     setBusyId(null);
-    if (result.ok) pushToast({ tone: 'success', title: `Closed session for ${table.label}` });
-    else setPageError(result.error ?? 'Could not close session.');
+    if (result.ok) {
+      setForceClose(null);
+      setForceReason('');
+      pushToast({ tone: 'success', title: `Closed session for ${table.label}` });
+    } else if (forceClose) {
+      setModalError(result.error ?? 'Could not force-close session.');
+    } else {
+      setPageError(result.error ?? 'Could not close session.');
+    }
   }
 
   async function regenerateToken(table: RestaurantTable) {
@@ -207,7 +228,7 @@ export default function AdminTablesPage() {
                           </Link>
                         </Button>
                       )}
-                      <Button size="sm" variant="secondary" className="w-full" onClick={() => void closeSession(table)} disabled={busyId === table.id}>
+                      <Button size="sm" variant="secondary" className="w-full" onClick={() => void closeSession(table, bill.amountPaise)} disabled={busyId === table.id}>
                         Close session
                       </Button>
                     </div>
@@ -272,6 +293,51 @@ export default function AdminTablesPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={Boolean(forceClose)} onOpenChange={(open) => !open && setForceClose(null)}>
+        <DialogContent className="max-w-md">
+          <DialogTitle>Force-close unpaid table {forceClose?.table.label}?</DialogTitle>
+          <DialogDescription>
+            This table still has an unpaid balance due. Enter a reason (at least 5 characters) to override and log this event.
+          </DialogDescription>
+          {forceClose && (
+            <form
+              className="mt-4 space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void closeSession(forceClose.table, forceClose.amountPaise, forceReason.trim());
+              }}
+            >
+              <div className="flex items-center justify-between rounded-xl border border-amber/40 bg-amber/10 px-3 py-2 text-xs text-[#7a551c]">
+                <span>Amount due</span>
+                <Money paise={forceClose.amountPaise} className="font-semibold" />
+              </div>
+              <div>
+                <label className="tf-label" htmlFor="force-close-reason">Override reason</label>
+                <Input
+                  id="force-close-reason"
+                  value={forceReason}
+                  onChange={(event) => setForceReason(event.target.value)}
+                  placeholder="e.g. Guest paid at counter / walkout"
+                  minLength={5}
+                  required
+                />
+              </div>
+              {modalError && <p className="text-xs font-semibold text-terracotta">{modalError}</p>}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="ghost" onClick={() => setForceClose(null)}>Cancel</Button>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  disabled={busyId === forceClose.table.id || forceReason.trim().length < 5}
+                >
+                  {busyId === forceClose.table.id ? 'Closing…' : 'Force-close session'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={toolkitOpen} onOpenChange={setToolkitOpen}>
         <DialogContent className="tf-print-dialog max-w-4xl">
           <div className="no-print">
@@ -304,8 +370,14 @@ export default function AdminTablesPage() {
               </p>
             )}
             <div className="mb-4 hidden print:block">
-              <h2 className="text-lg font-bold text-black">{snapshot.restaurant.name} — Table QR Codes</h2>
-              <p className="text-xs text-neutral-600">Scan to view menu, order and pay at your table.</p>
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/brand/dineloop-app-icon.png" alt="DineLoop" width={36} height={36} className="h-9 w-9 rounded-lg" />
+                <div>
+                  <h2 className="text-lg font-bold text-black">{snapshot.restaurant.name} — Table QR Codes</h2>
+                  <p className="text-xs text-neutral-600">Scan to view menu, order and pay at your table. Powered by DineLoop.</p>
+                </div>
+              </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3 print:gap-4">
               {toolkit.map((item) => (

@@ -78,7 +78,7 @@ const restaurant: Restaurant = {
       addOnMenuItemIds: ['item_garlic_bread'],
     },
     payments: {
-      provider: 'local_simulator',
+      provider: 'none',
       upiEnabled: true,
       cashEnabled: true,
       mode: 'sandbox',
